@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/images/logo.png" width="112" alt="A blue squircle with a small bar at its lower edge"></p>
 <h1 align="center">Edgewise</h1>
 <p align="center">A shell for Windows 11: a bar of squircle islands that looks at home there, and one pill that grows into whatever you need.</p>
-<p align="center"><a href="https://github.com/0x10e/edgewise/releases/latest"><b>Download</b></a> · <a href="CHANGELOG.md">What is new</a></p>
+<p align="center"><a href="https://github.com/0x10e/edgewise/releases/latest"><b>Download</b></a> · <a href="https://github.com/0x10e/edgewise/releases/download/v0.8.0/edgewise.mp4">Film, 30 seconds</a> · <a href="CHANGELOG.md">What is new</a></p>
 
 Edgewise is a changed version of [Smooth](https://github.com/fursonek/smooth) by fursonek and its contributors,
 begun on 1 January 2027 from Smooth 0.7.1: quieter, with the shapes and greys of Windows 11, more to choose for its looks, and made for more than one screen.

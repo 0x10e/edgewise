@@ -589,9 +589,9 @@ impl Overlay {
             for (_, s) in self.bar.iter().filter(|b| !was.shows(b.0) && matches!(b.1.what, What::Island(_))) {
                 s.glass.bare(true, Duration::ZERO)?;
             }
-            c.enter(away, motion.emerge(0.0), Duration::ZERO, motion.content_out())?;
+            c.enter(away, motion.emerge(0.0), Duration::ZERO, Duration::ZERO)?;
         } else if was == Side::Here && b.visible() {
-            c.leave(away, motion.sink(), Duration::ZERO, motion.sinking(), None)?;
+            c.slide_off(away, motion.sink(), motion.sinking())?;
             return Ok(true);
         } else if self.side == Side::Here {
             b.hide()?;
@@ -1290,9 +1290,9 @@ impl Overlay {
                 if i == Island::Apps {
                     let _ = s.page.emerge(&cx, x - place.at, Duration::ZERO);
                 }
-                c.enter(self.beyond(st), motion.emerge(0.0), Duration::ZERO, motion.content_out())
+                c.enter(self.beyond(st), motion.emerge(0.0), Duration::ZERO, Duration::ZERO)
             } else if one {
-                c.leave(self.beyond(st), motion.sink(), Duration::ZERO, motion.sinking(), None)
+                c.slide_off(self.beyond(st), motion.sink(), motion.sinking())
             } else if on {
                 let after = motion.wave(f - first);
                 if i == Island::Apps {

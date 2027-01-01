@@ -59,6 +59,16 @@ impl Carrier {
         scale(&self.visual, None, to.scale, on, after)?;
         fade_late(&self.visual, 0.0, time, after)
     }
+    /// The same for what is as solid as a wall: it slides away as it is, and is only put out when it is over the edge.
+    pub fn slide_off(&self, to: Away, on: Option<Spring>, time: Duration) -> Result<()> {
+        if on.is_none() {
+            return self.stow();
+        }
+        self.gone.set(Some(Instant::now() + time));
+        go(&self.visual, h!("Offset.X"), None, to.x, on, Duration::ZERO)?;
+        go(&self.visual, h!("Offset.Y"), None, to.y, on, Duration::ZERO)?;
+        fade(&self.visual, None, 0.0, Duration::from_millis(1), time)
+    }
 }
 
 /// Leave the ground and land again, squashed a little on both occasions. `to`: how far it gets, in one of the four
