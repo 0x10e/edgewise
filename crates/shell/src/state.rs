@@ -289,6 +289,8 @@ pub enum Act {
     CloseDesktop,
     TaskView,
     EmptyRecycleBin,
+    /// Take back memory that programs do not use; from Windows itself too?
+    FreeMemory(bool),
     /// Say nothing more about that app, or only not when it flashes; or do it again.
     Hush(String, bool),
     /// Let go of the drive with that number, so that it can be pulled out.
@@ -500,6 +502,15 @@ pub struct Update {
     /// When GitHub answered last, in local time.
     pub looked: Option<i64>,
 }
+/// Taking back memory that programs do not use.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Freed {
+    #[default]
+    Rest,
+    Busy,
+    /// So many bytes, at that time.
+    Done(u64, Instant),
+}
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Stage {
     #[default]
@@ -692,6 +703,7 @@ pub struct State {
     /// Those to choose from, as they were when somebody last wanted to.
     pub adapters: Vec<os::stats::Adapter>,
     pub top: Vec<os::stats::Process>,
+    pub freed: Freed,
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
@@ -925,6 +937,7 @@ impl State {
             traffic: Default::default(),
             adapters: vec![],
             top: vec![],
+            freed: Freed::Rest,
             notes: vec![],
             notes_denied: false,
             unfolded: None,

@@ -556,7 +556,7 @@ of a service known for video calls (`core/ics.rs`): a calendar may come from a s
 ## Meters
 
 One thread measures the computer, and only while a meter or its panel can be seen: every two seconds for the bar, every second for a panel, every
-five next to a game. Hidden, it holds nothing open.
+five next to a game or while energy is saved. Hidden, it holds nothing open.
 
 The load of the processor is the number the Task Manager of the same Windows shows. Since Windows 11 24H2 that is the part of the time in which it was
 at work. Before, it was how much it got done compared with its normal clock (`% Processor Utility`), which is more when it runs faster than that.
@@ -579,6 +579,13 @@ desktop, by a service or by Kenar. The number of a process that ended is given t
 A click on one of them offers to end it, after a question. By then the list may be old, so a process is ended only if its number still belongs to the one
 that was started at that moment, and never if Windows cannot go on without it. Neither the desktop nor Kenar can be ended there, nor what belongs to
 Windows, unless it has a window.
+
+*Clean memory* (`platform/memory.rs`) empties the working sets of all programs of whoever is signed in, but not of Kenar, which would stutter at the next
+touch. Windows keeps what they had in its list of pages for later, so nothing is lost, and a program that wants a page again gets it from there or from
+the page file. The number shown is how much more Windows calls available half a second later. The shield does the same to Windows and its services, and
+empties the cache of files and the pages kept with the lowest priority. That needs an administrator, so Kenar starts itself once more with
+`--free-memory`, which does only that and ends; the bar never has those rights. The rest of the pages kept for later stays: it counts as available
+already, and without it everything would start slower. Nothing is ever cleaned without a click.
 
 ## Uninstalling
 

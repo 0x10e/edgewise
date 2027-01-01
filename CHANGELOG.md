@@ -20,6 +20,9 @@ those who use Kenar: what they will notice, in plain words.
 - A hidden bar between two screens is easy to call: stay at the edge for a moment. It no longer lights up when you only go to the other screen.
 - More to choose under *Settings → Appearance*: three ready-made looks, grey, coloured or black and white glass, islands as squircles or capsules, a
   border in the accent colour, and any accent colour you like. Under *Bar* there is the space between the islands.
+- *Clean memory* in the panel of the memory island takes back what programs hold and do not use, and says how much that was. The shield
+  beside it does so for Windows and its services too, and asks for an administrator first.
+- While energy is saved, the load of the computer is read every five seconds instead of every two.
 
 ## 0.7.1
 

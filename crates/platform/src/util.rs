@@ -420,12 +420,15 @@ pub fn monitor_at(x: i32, y: i32) -> isize {
 pub fn open(target: &str) -> bool {
     run(target, "", false)
 }
+/// The window of ours that is in front. Asked for an administrator without one, Windows takes it for something in the background,
+/// and its question waits minimized on the taskbar that is out of sight.
+pub(crate) fn own_window() -> Option<HWND> {
+    unsafe { Some(GetForegroundWindow()).filter(|w| crate::wins::pid(*w) == GetCurrentProcessId()) }
+}
 pub fn run(target: &str, args: &str, admin: bool) -> bool {
     let dir = std::path::Path::new(target).parent().filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     unsafe {
-        // Asked without a window of ours in front, Windows takes it for something in the background, and its question
-        // waits minimized on the taskbar that is out of sight.
-        let owner = admin.then(|| GetForegroundWindow()).filter(|w| crate::wins::pid(*w) == GetCurrentProcessId());
+        let owner = if admin { own_window() } else { None };
         let r = ShellExecuteW(owner, if admin { w!("runas") } else { w!("open") }, &HSTRING::from(target), &HSTRING::from(args), &HSTRING::from(dir), SW_SHOWNORMAL);
         r.0 as isize > 32
     }
@@ -661,12 +664,13 @@ pub mod session {
             let _ = ExitWindowsEx(EWX_LOGOFF, SHTDN_REASON_FLAG_PLANNED);
         }
     }
-    fn allow() -> Result<()> {
+    /// Use a right that this program has, but that is off until somebody asks for it.
+    pub(crate) fn allow(right: PCWSTR) -> Result<()> {
         unsafe {
             let mut t = HANDLE::default();
             OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut t)?;
             let mut p = TOKEN_PRIVILEGES { PrivilegeCount: 1, ..Default::default() };
-            LookupPrivilegeValueW(None, SE_SHUTDOWN_NAME, &mut p.Privileges[0].Luid)?;
+            LookupPrivilegeValueW(None, right, &mut p.Privileges[0].Luid)?;
             p.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
             let r = AdjustTokenPrivileges(t, false, Some(&p), 0, None, None);
             let _ = CloseHandle(t);
@@ -680,7 +684,7 @@ pub mod session {
         unsafe { GetPwrCapabilities(&mut can) && can.AoAc && !can.SystemS3 }
     }
     pub fn sleep() {
-        let _ = allow();
+        let _ = allow(SE_SHUTDOWN_NAME);
         std::thread::spawn(|| unsafe {
             if !modern_standby() {
                 SetSuspendState(false, false, false);
@@ -696,7 +700,7 @@ pub mod session {
         });
     }
     pub fn hibernate() {
-        let _ = allow();
+        let _ = allow(SE_SHUTDOWN_NAME);
         std::thread::spawn(|| unsafe { SetSuspendState(true, false, false) });
     }
     /// Whether Windows can do it, and nobody has taken it out of the power menu of Windows.
@@ -709,14 +713,14 @@ pub mod session {
     }
     /// With `recovery`, Windows shows its recovery options before it starts again.
     pub fn restart(recovery: bool) {
-        let _ = allow();
+        let _ = allow(SE_SHUTDOWN_NAME);
         let how = EWX_REBOOT | EWX_RESTARTAPPS;
         unsafe {
             let _ = ExitWindowsEx(if recovery { how | EWX_BOOTOPTIONS } else { how }, SHTDN_REASON_FLAG_PLANNED);
         }
     }
     pub fn shut_down() {
-        let _ = allow();
+        let _ = allow(SE_SHUTDOWN_NAME);
         unsafe {
             let _ = ExitWindowsEx(EWX_POWEROFF | EWX_HYBRID_SHUTDOWN, SHTDN_REASON_FLAG_PLANNED);
         }

@@ -25,6 +25,10 @@ their outer sides, away from where they meet. It can hide by itself, always or o
 touch the edge of the screen and it comes out from under the pointer, spreading to both sides. If you like, it also comes out
 when a program wants you.
 
+**Memory can be cleaned** in the panel of the memory island: one click takes back what your programs hold and do not use, and the button says how
+much that was. The shield beside it does the same for Windows and its services, after Windows has asked you. Programs fetch again what they
+still need, so this helps when memory runs short, and not before.
+
 Hover over a player on the bar to play, pause or skip tracks from its window preview. Kenar shows the controls the
 player offers to Windows when it can match the app to a single media session. Turn off *Settings → Home panel → Music*
 to hide these controls.
@@ -162,7 +166,7 @@ Replacing a part of the system is only acceptable if it can never leave you with
 - What the taskbar was like is written down **before** it is hidden.
 - A second, tiny process waits for the first. When Kenar quits, crashes or is killed, even together with its process tree, that one
   puts the taskbar back. After a crash it also starts Kenar again, unless it had been running for less than a minute.
-- No system file is touched, nothing is injected into other programs, no administrator rights are needed.
+- No system file is touched, nothing is injected into other programs, no administrator rights are needed. Only the shield next to *Clean memory* needs them, and Windows asks each time.
 - If all else fails: `kenar --restore`.
 
 ## Getting it

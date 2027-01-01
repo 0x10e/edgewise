@@ -41,15 +41,15 @@ use windows::Win32::System::WinRT::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Milliseconds until the computer is measured again; `None` when nobody would see it. `looks`: how often it was since somebody could see it.
-fn measure_every(on_bar: bool, opened: bool, game: bool, looks: u32) -> Option<u64> {
+fn measure_every(on_bar: bool, opened: bool, calm: bool, looks: u32) -> Option<u64> {
     match () {
         _ if !on_bar && !opened => None,
         // What is there may be old. The processor's load needs two looks.
         _ if looks == 0 => Some(0),
         _ if looks == 1 => Some(250),
         _ if opened => Some(1000),
-        // A game needs the computer more than the bar does.
-        _ if game => Some(5000),
+        // A game needs the computer more than the bar does, and so does a battery.
+        _ if calm => Some(5000),
         _ => Some(2000),
     }
 }
@@ -791,7 +791,7 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
-        if let Some(ms) = measure_every(self.shows(Island::meter), widget.is_some_and(Island::meter), self.game, self.looks) {
+        if let Some(ms) = measure_every(self.shows(Island::meter), widget.is_some_and(Island::meter), self.game || self.st.saving(), self.looks) {
             if !self.waiting(Tick::Stats) {
                 self.after(Tick::Stats, ms);
             }
@@ -1728,6 +1728,14 @@ impl App {
                 } else {
                     views::bar::meters(st).iter().zip(&was).filter(|(now, was)| now != was).fold(views::bar::curves(st), |all, (m, _)| all | m.0)
                 };
+            }
+            Msg::Freed(bytes) => {
+                st.freed = bytes.map_or(Freed::Rest, |b| Freed::Done(b, Instant::now()));
+                self.dirty |= topic::STATS;
+                match bytes {
+                    Some(b) if self.panel() != Some(&What::Widget(Island::Memory)) => self.say(&views::widgets::freed(b), ""),
+                    _ => self.later(Tick::Stats, 0),
+                }
             }
             Msg::Copied(c) => self.copied(c),
             Msg::Brought(all, text) => self.brought(all, text),

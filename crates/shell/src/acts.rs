@@ -291,6 +291,18 @@ impl App {
                 self.close(false);
                 util::thread("empty bin", util::empty_recycle_bin);
             }
+            Act::FreeMemory(_) if self.st.freed == Freed::Busy => {}
+            Act::FreeMemory(all) => {
+                if all {
+                    // Windows asks first, and that needs the keyboard.
+                    self.expect();
+                    self.close(false);
+                }
+                self.st.freed = Freed::Busy;
+                self.dirty |= topic::STATS;
+                let link = self.link.clone();
+                util::thread("free memory", move || link.send(jobs::Msg::Freed(smooth_platform::memory::free(all))));
+            }
             Act::Hush(id, flash) => {
                 if self.st.toast.as_ref().is_some_and(|t| self.st.sender(&t.note) == id) {
                     self.st.toast = None;
