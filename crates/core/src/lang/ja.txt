@@ -975,3 +975,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = フォルダーのサイズ
 Select a file to look at it = 表示するファイルを選択してください
 Windows cannot play this file = Windows ではこのファイルを再生できません
+Close tab = タブを閉じる
+Close other tabs = 他のタブを閉じる
+Close tabs to the right = 右側のタブを閉じる
+Duplicate tab = タブを複製
+Reopen closed tab = 閉じたタブを再度開く
+Copy address = アドレスのコピー
+Edit address = アドレスの編集
+Rotate left = 左に回転
+Rotate right = 右に回転
+Full screen = 全画面表示
+triangles = 個の三角形

@@ -1,5 +1,6 @@
 //! The folder view of Windows and its navigation pane, the same parts the File Explorer is made of. Menus, renaming, dragging,
 //! columns, pictures of files and everything else in them is therefore what it always was.
+use crate::menu::Menu;
 use crate::search::Search;
 use crate::words::Words;
 use smooth_platform::util;
@@ -8,14 +9,17 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use windows::core::*;
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::Com::IDispatch;
 use windows::Win32::System::Com::StructuredStorage::IPropertyBag;
 use windows::Win32::System::Com::*;
-use windows::Win32::System::Ole::IObjectWithSite;
+use windows::Win32::System::Ole::{IDropTarget, IObjectWithSite, DROPEFFECT_COPY};
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::SystemServices::*;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{AccessibleObjectFromWindow, IAccessible};
+use windows::Win32::UI::Controls::{NMHDR, NM_RCLICK, TVGN_DROPHILITE, TVM_GETITEMRECT, TVM_GETNEXTITEM};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -32,6 +36,10 @@ pub enum Told {
     Opens,
     /// The search has something.
     Found,
+    /// It is about to go to another folder, and still shows this one.
+    Leaves,
+    /// It could not go there.
+    Stays,
 }
 
 pub const HOME: &str = "shell:::{f874310e-b6b7-47dc-bc84-b9e6b38f5903}";
@@ -49,8 +57,26 @@ pub type Filter = &'static [&'static str];
 pub struct Ways {
     pub tree: Cell<bool>,
     pub preview: Cell<bool>,
+    pub details: Cell<bool>,
     pub filter: Cell<Filter>,
 }
+
+/// The looks a folder can have, from the smallest to the largest.
+const ZOOM: [(FOLDERVIEWMODE, i32); 13] = [
+    (FVM_CONTENT, 32),
+    (FVM_TILE, 48),
+    (FVM_DETAILS, 16),
+    (FVM_LIST, 16),
+    (FVM_SMALLICON, 16),
+    (FVM_ICON, 48),
+    (FVM_ICON, 64),
+    (FVM_ICON, 80),
+    (FVM_ICON, 96),
+    (FVM_ICON, 128),
+    (FVM_ICON, 160),
+    (FVM_ICON, 192),
+    (FVM_ICON, 256),
+];
 
 /// Names of kinds of files the filter knows, in the order of the File Explorer: the number of its name, and the endings.
 pub const KINDS: [(u32, Filter); 6] = [
@@ -95,6 +121,7 @@ impl IExplorerPaneVisibility_Impl for Site_Impl {
         let on = match unsafe { *pane } {
             p if p == EP_NavPane => self.ways.tree.get(),
             p if p == EP_PreviewPane => self.ways.preview.get(),
+            p if p == EP_DetailsPane => self.ways.details.get(),
             p => p == EP_StatusBar,
         };
         Ok((if on { EPS_DEFAULT_ON } else { EPS_DEFAULT_OFF }.0 | EPS_FORCE.0) as u32)
@@ -102,9 +129,14 @@ impl IExplorerPaneVisibility_Impl for Site_Impl {
 }
 impl IExplorerBrowserEvents_Impl for Site_Impl {
     fn OnNavigationPending(&self, _: *const ITEMIDLIST) -> Result<()> {
+        // Right now, while it can still be seen.
+        unsafe { SendMessageW(self.frame, TOLD, Some(WPARAM(self.tab)), Some(LPARAM(Told::Leaves as isize))) };
         Ok(())
     }
-    fn OnViewCreated(&self, _: Ref<IShellView>) -> Result<()> {
+    fn OnViewCreated(&self, view: Ref<IShellView>) -> Result<()> {
+        if let Some(h) = view.as_ref().and_then(|v| unsafe { v.GetWindow() }.ok()) {
+            let _ = unsafe { SetWindowSubclass(h, Some(asked), 1, self.frame.0 as usize) };
+        }
         Ok(())
     }
     fn OnNavigationComplete(&self, _: *const ITEMIDLIST) -> Result<()> {
@@ -112,8 +144,53 @@ impl IExplorerBrowserEvents_Impl for Site_Impl {
         Ok(())
     }
     fn OnNavigationFailed(&self, _: *const ITEMIDLIST) -> Result<()> {
+        self.tell(Told::Stays);
         Ok(())
     }
+}
+thread_local! {
+    /// Whether the older menu is asked for.
+    static CLASSIC: Cell<bool> = const { Cell::new(false) };
+}
+const ZIP: GUID = GUID::from_u128(0x888dca60_fc0a_11cf_8f0f_00c04fd7d062);
+/// The right button was pressed on the files of the tab in front, or on the tree. The window gets it with where that was, and
+/// which window of Windows would have shown a menu.
+pub const CONTEXT: u32 = WM_APP + 4;
+/// Before the view shows its menu. Only Windows 11 has another one than that, and some people have gone back to it.
+unsafe extern "system" fn asked(h: HWND, m: u32, w: WPARAM, l: LPARAM, _: usize, frame: usize) -> LRESULT {
+    // The tree does not wait for that message.
+    let tree = m == WM_NOTIFY && (*(l.0 as *const NMHDR)).code == NM_RCLICK;
+    if (m == WM_CONTEXTMENU || tree) && !CLASSIC.get() && util::win11() && GetKeyState(VK_SHIFT.0 as i32) >= 0 && !older() {
+        if tree {
+            // Beside the names it has a menu about itself. What was hit is lit up while the button is down.
+            let from = (*(l.0 as *const NMHDR)).hwndFrom;
+            let hit = SendMessageW(from, TVM_GETNEXTITEM, Some(WPARAM(TVGN_DROPHILITE as usize)), None).0;
+            // The place to fill in begins with what it is for.
+            let mut r = RECT::default();
+            (&mut r as *mut _ as *mut isize).write_unaligned(hit);
+            if hit == 0 || SendMessageW(from, TVM_GETITEMRECT, Some(WPARAM(0)), Some(LPARAM(&mut r as *mut _ as isize))).0 == 0 {
+                return DefSubclassProc(h, m, w, l);
+            }
+            let (at, mut c) = (GetMessagePos(), [POINT { x: r.left, y: r.top }, POINT { x: r.right - 1, y: r.bottom - 1 }]);
+            windows::Win32::Graphics::Gdi::MapWindowPoints(Some(from), None, &mut c);
+            let (x, y) = ((at as i16 as i32).clamp(c[0].x, c[1].x), ((at >> 16) as i16 as i32).clamp(c[0].y, c[1].y));
+            let _ = PostMessageW(Some(HWND(frame as _)), CONTEXT, WPARAM(h.0 as usize), LPARAM((x & 0xffff | y << 16) as isize));
+            return LRESULT(1);
+        }
+        let _ = PostMessageW(Some(HWND(frame as _)), CONTEXT, WPARAM(h.0 as usize), l);
+        return LRESULT(0);
+    }
+    DefSubclassProc(h, m, w, l)
+}
+/// The older menu of Windows, where the right button was pressed.
+pub fn classic(h: HWND, at: LPARAM) {
+    CLASSIC.set(true);
+    unsafe { SendMessageW(h, WM_CONTEXTMENU, Some(WPARAM(h.0 as usize)), Some(at)) };
+    CLASSIC.set(false);
+}
+/// Whether the older menu is switched on for all of Windows, with the well-known empty entry in the registry.
+fn older() -> bool {
+    util::reg_text(HKEY_CURRENT_USER, r"Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32", "").is_some_and(|t| t.is_empty())
 }
 /// "Do what you always do."
 fn as_ever() -> Result<()> {
@@ -122,8 +199,8 @@ fn as_ever() -> Result<()> {
 impl ICommDlgBrowser_Impl for Site_Impl {
     fn OnDefaultCommand(&self, view: Ref<IShellView>) -> Result<()> {
         // A folder opens right here, whichever program folders belong to. Everything else is up to Windows.
-        let one = view.as_ref().and_then(|v| v.cast::<IFolderView2>().ok()).and_then(|v| folder_among(&v));
-        if one.is_none() {
+        let all = view.as_ref().and_then(|v| v.cast::<IFolderView2>().ok()).map(|v| folders_among(&v)).unwrap_or_default();
+        if all.is_empty() {
             return as_ever();
         }
         self.tell(Told::Opens);
@@ -186,19 +263,41 @@ impl ICommDlgBrowser3_Impl for Site_Impl {
     }
 }
 
+/// What is selected, if all of it is folders, or archives that Windows itself looks into.
+fn folders_among(v: &IFolderView2) -> Vec<IShellItem> {
+    unsafe {
+        let Ok(all) = v.Items::<IShellItemArray>(SVGIO_SELECTION) else { return vec![] };
+        // More tabs than this nobody wants to open at once.
+        let n = all.GetCount().unwrap_or(0);
+        (0..n).filter(|_| n <= 20).map(|i| all.GetItemAt(i).ok().and_then(|i| folder(&i).or_else(|| archive(&i)))).collect::<Option<_>>().unwrap_or_default()
+    }
+}
 /// The folder that is selected, if it is the only thing that is.
 fn folder_among(v: &IFolderView2) -> Option<IShellItem> {
     unsafe {
         let all: IShellItemArray = v.Items(SVGIO_SELECTION).ok()?;
         (all.GetCount().ok()? == 1).then_some(())?;
-        let one = all.GetItemAt(0).ok()?;
+        folder(&all.GetItemAt(0).ok()?)
+    }
+}
+fn archive(i: &IShellItem) -> Option<IShellItem> {
+    can(i, SFGAO_FOLDER | SFGAO_STREAM).then_some(())?;
+    let path = name(i, SIGDN_FILESYSPATH);
+    let (mut b, mut n) = ([0u16; 260], 260);
+    let ending = HSTRING::from(&path[path.rfind('.')?..]);
+    unsafe { AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, &ending, w!("open"), Some(PWSTR(b.as_mut_ptr())), &mut n).ok().ok()? };
+    util::text(&b).to_lowercase().ends_with("\\explorer.exe").then(|| i.clone())
+}
+/// The folder something is or leads to.
+fn folder(one: &IShellItem) -> Option<IShellItem> {
+    unsafe {
         let about = one.GetAttributes(SFGAO_FOLDER | SFGAO_STREAM | SFGAO_BROWSABLE | SFGAO_LINK).unwrap_or_default();
         // A link to a folder leads there too, and an archive counts as a file.
         if about.contains(SFGAO_LINK) {
             let to: IShellItem = one.BindToHandler(None, &BHID_LinkTargetItem).ok()?;
             return to.GetAttributes(SFGAO_FOLDER | SFGAO_STREAM).ok().filter(|a| a.contains(SFGAO_FOLDER) && !a.contains(SFGAO_STREAM)).map(|_| to);
         }
-        (about.contains(SFGAO_FOLDER) && !about.contains(SFGAO_STREAM)).then_some(one)
+        (about.contains(SFGAO_FOLDER) && !about.contains(SFGAO_STREAM)).then(|| one.clone())
     }
 }
 
@@ -283,6 +382,12 @@ pub struct Browser {
     steps: Cell<(usize, usize)>,
     /// The step that is being made: back, forward, or to somewhere new.
     step: Cell<isize>,
+    /// Steps of the same kind that come after it.
+    hops: Cell<isize>,
+    /// What all these steps lead to, with the sign of each.
+    trail: RefCell<Vec<(IShellItem, String)>>,
+    /// Which way it goes: -1 is out of a folder or back.
+    pub side: Cell<f32>,
     /// What it is about to look for, what it does look for, and at which of the steps that was.
     ask: RefCell<Option<Asked>>,
     search: RefCell<Option<(Asked, Search)>>,
@@ -302,6 +407,9 @@ impl Browser {
             over: Default::default(),
             steps: Default::default(),
             step: Cell::new(0),
+            hops: Cell::new(0),
+            trail: Default::default(),
+            side: Cell::new(1.0),
             ask: Default::default(),
             search: Default::default(),
             asked: Default::default(),
@@ -326,12 +434,44 @@ impl Browser {
             return;
         }
         self.step.set(by);
+        self.side.set(by.signum() as f32);
         let _ = unsafe { self.pane.it.BrowseToIDList(std::ptr::null(), if by < 0 { SBSP_NAVIGATEBACK } else { SBSP_NAVIGATEFORWARD }) };
     }
     pub fn up(&self) {
         let to = self.over.borrow().clone();
         if let Some(to) = to {
+            self.side.set(-1.0);
             let _ = self.go(&to);
+        }
+    }
+    /// Several steps back or forward at once.
+    pub fn back_by(&self, by: isize) {
+        self.hops.set(by - by.signum());
+        self.back(by.signum());
+    }
+    /// The next of several steps. Whether there is one.
+    pub fn hop(&self) -> bool {
+        let n = self.hops.get();
+        self.hops.set(n - n.signum());
+        if n != 0 {
+            self.back(n.signum());
+        }
+        n != 0
+    }
+    /// What lies behind and ahead, as far as the steps lead there, with how many steps it takes.
+    pub fn trail(&self) -> Vec<(isize, IShellItem, String)> {
+        let now = self.steps.get().0 as isize;
+        self.trail.borrow().iter().enumerate().map(|(n, (i, t))| (n as isize - now, i.clone(), t.clone())).collect()
+    }
+    /// Remember where this step has led.
+    pub fn trodden(&self, title: &str) {
+        let Some(i) = self.place().or_else(|| self.over.borrow().clone()) else { return };
+        let (now, more) = self.steps.get();
+        let mut t = self.trail.borrow_mut();
+        t.truncate(now + 1 + more);
+        match t.get_mut(now) {
+            Some(x) => *x = (i, title.into()),
+            None => t.push((i, title.into())),
         }
     }
     /// It has come to another folder: remember the way there. Not if it only passes through.
@@ -390,6 +530,9 @@ impl Browser {
         let same = { self.here.borrow().last().is_some_and(|h| unsafe { h.Compare(&way[way.len() - 1], SICHINT_CANONICAL.0 as u32) }.is_ok_and(|d| d == 0)) };
         self.stepped(same);
         self.search.take();
+        if let Some(h) = self.tree_window() {
+            let _ = unsafe { SetWindowSubclass(h, Some(asked), 1, self.tell.0 .0 as usize) };
+        }
         if self.ways.tree.get() {
             self.unfold(&way);
         }
@@ -480,10 +623,18 @@ impl Browser {
     }
     /// Open the tree down to where it is, for those who have that switched on in Windows. What is clicked there stays where it is.
     fn unfold(&self, way: &[IShellItem]) {
-        let on = util::reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "NavPaneExpandToCurrentFolder") == Some(1);
-        let (true, Some(last)) = (on, way.last()) else { return };
+        if util::reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "NavPaneExpandToCurrentFolder") == Some(1) {
+            self.open_tree(way);
+        }
+    }
+    /// The same when somebody asks for it.
+    pub fn unfold_here(&self) {
+        self.open_tree(&self.here.borrow());
+    }
+    fn open_tree(&self, way: &[IShellItem]) {
+        let Some(last) = way.last() else { return };
         unsafe {
-            let Ok(t) = self.pane.it.cast::<IServiceProvider>().and_then(|s| s.QueryService::<INameSpaceTreeControl>(&INameSpaceTreeControl::IID)) else { return };
+            let Ok(t) = self.tree() else { return };
             for i in &way[..way.len() - 1] {
                 let _ = t.SetItemState(i, NSTCIS_EXPANDED.0 as u32, NSTCIS_EXPANDED.0 as u32);
             }
@@ -494,16 +645,29 @@ impl Browser {
     pub fn place(&self) -> Option<IShellItem> {
         self.here.borrow().last().cloned()
     }
-    /// Go into the folder that is selected.
-    pub fn open_selected(&self) {
-        if let Some(f) = self.view().ok().and_then(|v| folder_among(&v)) {
-            let _ = self.go(&f);
-        }
+    /// The folders that are selected, if nothing else is.
+    pub fn selected_folders(&self) -> Vec<IShellItem> {
+        self.view().map(|v| folders_among(&v)).unwrap_or_default()
+    }
+    /// Whether what is selected opens in this window.
+    pub fn opens_here(&self) -> bool {
+        !self.selected_folders().is_empty()
     }
     pub fn selected_folder(&self) -> Option<IShellItem> {
         folder_among(&self.view().ok()?)
     }
 
+    /// Where the files are, in the window around it.
+    pub fn list(&self) -> Option<RECT> {
+        unsafe {
+            let h = self.view().ok()?.cast::<IShellView>().ok()?.GetWindow().ok()?;
+            let mut r = RECT::default();
+            GetClientRect(h, &mut r).ok()?;
+            let mut p = [POINT::default()];
+            windows::Win32::Graphics::Gdi::MapWindowPoints(Some(h), Some(self.tell.0), &mut p);
+            Some(RECT { left: p[0].x, top: p[0].y, right: p[0].x + r.right, bottom: p[0].y + r.bottom })
+        }
+    }
     pub fn resize(&self, r: RECT) {
         let _ = unsafe { self.pane.it.SetRect(None, r) };
     }
@@ -559,6 +723,56 @@ impl Browser {
     pub fn verb(&self, verb: PCSTR) {
         if let Ok(v) = self.view() {
             let _ = unsafe { v.InvokeVerbOnSelection(verb) };
+        }
+    }
+    /// Delete what is selected, without the window having to wait for it. What is not simply a file is up to the view.
+    pub fn delete(&self, forever: bool) {
+        let files = self.place().is_some_and(|i| can(&i, SFGAO_FILESYSTEM)) && self.selected().iter().all(|i| can(i, SFGAO_FILESYSTEM | SFGAO_CANDELETE));
+        let all = self.view().and_then(|v| unsafe { v.Items::<IShellItemArray>(SVGIO_SELECTION) });
+        match all {
+            Ok(a) if files => {
+                let _ = crate::work::delete(&a, forever);
+            }
+            _ => self.verb(s!("delete")),
+        }
+    }
+    /// Something the place itself can do, as it is done to it from outside.
+    pub fn place_verb(&self, verb: PCSTR) {
+        if let Some(i) = self.place() {
+            unsafe {
+                let m = i.BindToHandler::<_, IContextMenu>(None, &BHID_SFUIObject);
+                let _ = m.and_then(|m| {
+                    m.InvokeCommand(&CMINVOKECOMMANDINFO { cbSize: size_of::<CMINVOKECOMMANDINFO>() as u32, hwnd: self.tell.0, lpVerb: verb, nShow: SW_SHOWNORMAL.0, ..Default::default() })
+                });
+            }
+        }
+    }
+    /// What Windows has in its menu for what is selected, or for the folder.
+    pub fn menu(&self, selected: bool) -> Result<Menu> {
+        Menu::new(&self.view()?.cast()?, selected)
+    }
+    fn tree(&self) -> Result<INameSpaceTreeControl> {
+        unsafe { self.pane.it.cast::<IServiceProvider>()?.QueryService(&INameSpaceTreeControl::IID) }
+    }
+    fn tree_window(&self) -> Option<HWND> {
+        unsafe { self.tree().ok()?.cast::<windows::Win32::System::Ole::IOleWindow>().ok()?.GetWindow().ok() }
+    }
+    /// What the tree shows at a point of the screen, if it was the tree that was asked for a menu.
+    pub fn in_tree(&self, h: HWND, mut p: POINT) -> Option<IShellItem> {
+        let t = self.tree_window().filter(|t| *t == h)?;
+        unsafe {
+            let _ = ScreenToClient(t, &mut p);
+            self.tree().ok()?.HitTest(&p).ok()
+        }
+    }
+    /// Put what is selected into an archive beside it, as "Send to" does.
+    pub fn zip(&self) -> Result<()> {
+        unsafe {
+            let d: IDataObject = self.view()?.cast::<IShellView>()?.GetItemObject(SVGIO_SELECTION)?;
+            let t: IDropTarget = CoCreateInstance(&ZIP, None, CLSCTX_INPROC_SERVER)?;
+            let mut what = DROPEFFECT_COPY;
+            t.DragEnter(&d, MK_LBUTTON, POINTL::default(), &mut what)?;
+            t.Drop(&d, MK_LBUTTON, POINTL::default(), &mut what)
         }
     }
     /// The same with the folder itself, such as pasting into it.
@@ -651,6 +865,19 @@ impl Browser {
         if let Ok(v) = self.view() {
             let _ = unsafe { v.SetViewModeAndIconSize(m, size) };
         }
+    }
+    /// The next larger or smaller look, as the wheel goes through them with Ctrl. Whether there is one.
+    pub fn zoom(&self, up: bool) -> bool {
+        let Some(n) = self.mode().and_then(|(m, s)| {
+            let of = |(n, z): &(FOLDERVIEWMODE, i32)| if *n == m { (z - s).abs() } else { i32::MAX };
+            ZOOM.iter().enumerate().min_by_key(|(_, z)| of(z)).filter(|(_, z)| z.0 == m).map(|z| z.0)
+        }) else {
+            return false;
+        };
+        let to = if up { n.checked_add(1) } else { n.checked_sub(1) };
+        let Some((m, s)) = to.and_then(|n| ZOOM.get(n)) else { return false };
+        self.set_mode(*m, *s);
+        true
     }
     /// The columns this folder has, as its details show them.
     pub fn columns(&self) -> Vec<Column> {

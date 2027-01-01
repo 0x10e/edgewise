@@ -971,3 +971,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = Rozmiary folderów
 Select a file to look at it = Zaznacz plik, aby go zobaczyć
 Windows cannot play this file = Windows nie może odtworzyć tego pliku
+Close tab = Zamknij kartę
+Close other tabs = Zamknij inne karty
+Close tabs to the right = Zamknij karty po prawej stronie
+Duplicate tab = Duplikuj kartę
+Reopen closed tab = Otwórz ponownie zamkniętą kartę
+Copy address = Kopiuj adres
+Edit address = Edytuj adres
+Rotate left = Obróć w lewo
+Rotate right = Obróć w prawo
+Full screen = Pełny ekran
+triangles = trójkątów

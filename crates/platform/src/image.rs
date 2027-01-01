@@ -1,6 +1,11 @@
 //! Pictures in and out of memory: icons, files, bitmaps.
+use smooth_core::svg::{Drawing, Words};
 use windows::core::*;
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Direct2D::Common::*;
+use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::Graphics::DirectWrite::*;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::StructuredStorage::{PropVariantToUInt32, PROPVARIANT};
@@ -90,6 +95,9 @@ fn room(w: u32, h: u32) -> Result<Vec<u8>> {
     Ok(b)
 }
 fn copy_out(f: &IWICImagingFactory, src: &IWICBitmapSource, max: u32) -> Result<Pixels> {
+    copy_as(f, src, max, &GUID_WICPixelFormat32bppPBGRA)
+}
+fn copy_as(f: &IWICImagingFactory, src: &IWICBitmapSource, max: u32, format: &GUID) -> Result<Pixels> {
     unsafe {
         let (mut w, mut h) = (0, 0);
         src.GetSize(&mut w, &mut h)?;
@@ -105,7 +113,7 @@ fn copy_out(f: &IWICImagingFactory, src: &IWICBitmapSource, max: u32) -> Result<
             src = s.cast()?;
         }
         let c = f.CreateFormatConverter()?;
-        c.Initialize(&src, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
+        c.Initialize(&src, format, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
         let mut bgra = room(w, h)?;
         c.CopyPixels(std::ptr::null(), w * 4, &mut bgra)?;
         Ok(Pixels { w, h, bgra })
@@ -202,12 +210,19 @@ pub fn frames(path: &str, most: usize) -> Result<Vec<(Pixels, u32)>> {
     }
 }
 pub fn decode(bytes: &[u8], max: u32) -> Result<Pixels> {
+    decode_as(bytes, max, &GUID_WICPixelFormat32bppPBGRA)
+}
+/// The same with the colours as they are where it is clear.
+pub fn decode_plain(bytes: &[u8], max: u32) -> Result<Pixels> {
+    decode_as(bytes, max, &GUID_WICPixelFormat32bppBGRA)
+}
+fn decode_as(bytes: &[u8], max: u32, format: &GUID) -> Result<Pixels> {
     unsafe {
         let f = wic()?;
         let s = f.CreateStream()?;
         s.InitializeFromMemory(bytes)?;
         let d = f.CreateDecoderFromStream(&s, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?;
-        copy_out(&f, &d.GetFrame(0)?.cast()?, max)
+        copy_as(&f, &d.GetFrame(0)?.cast()?, max, format)
     }
 }
 pub fn save_png(path: &std::path::Path, p: &Pixels) -> Result<()> {
@@ -240,6 +255,88 @@ pub fn png(p: &Pixels) -> Result<Vec<u8>> {
         s.Read(out.as_mut_ptr() as _, n as u32, None).ok()?;
         Ok(out)
     }
+}
+
+/// A drawing with its longer side this long, on white, or on black if it is a light one.
+pub fn drawn(d: &Drawing, side: u32) -> Result<Pixels> {
+    unsafe {
+        let k = side as f32 / d.size.0.max(d.size.1);
+        let (w, h) = (((d.size.0 * k).round() as u32).clamp(1, side), ((d.size.1 * k).round() as u32).clamp(1, side));
+        let b = wic()?.CreateBitmap(w, h, &GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad)?;
+        // Without the graphics card: this is drawn once, and not while anything moves.
+        let f: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+        let how = D2D1_RENDER_TARGET_PROPERTIES {
+            pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+            dpiX: 96.0,
+            dpiY: 96.0,
+            ..Default::default()
+        };
+        let t: ID2D1DeviceContext5 = f.CreateWicBitmapRenderTarget(&b, &how)?.cast()?;
+        let s = SHCreateMemStream(Some(d.xml.as_bytes())).ok_or(Error::from(E_OUTOFMEMORY))?;
+        let svg = t.CreateSvgDocument(&s, D2D_SIZE_F { width: d.size.0, height: d.size.1 })?;
+        t.BeginDraw();
+        t.Clear(None);
+        t.SetTransform([k, 0.0, 0.0, k, 0.0, 0.0].as_ptr() as _);
+        t.DrawSvgDocument(&svg);
+        let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+        let mut all = None;
+        write.GetSystemFontCollection(&mut all, false)?;
+        t.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        for l in &d.words {
+            // One line that cannot be written does not take the picture with it.
+            let _ = written(&t, &write, all.as_ref(), l, k);
+        }
+        t.EndDraw(None, None)?;
+        let mut p = Pixels { w, h, bgra: room(w, h)? };
+        b.CopyPixels(std::ptr::null(), w * 4, &mut p.bgra)?;
+        let (mut seen, mut light) = (0u64, 0u64);
+        for q in p.bgra.as_chunks::<4>().0 {
+            seen += q[3] as u64;
+            light += q[0].min(q[1]).min(q[2]) as u64;
+        }
+        let ground = if light * 10 > seen * 8 { 0x20 } else { 255u32 };
+        for q in p.bgra.as_chunks_mut::<4>().0 {
+            let rest = ground * (255 - q[3] as u32) / 255;
+            q[..3].iter_mut().for_each(|c| *c = (*c as u32 + rest).min(255) as u8);
+            q[3] = 255;
+        }
+        Ok(p)
+    }
+}
+/// A line of text in a drawing that is `k` times as large.
+unsafe fn written(t: &ID2D1DeviceContext5, f: &IDWriteFactory, all: Option<&IDWriteFontCollection>, l: &Words, k: f32) -> Result<()> {
+    let there = |name: &str| {
+        let (mut i, mut ok) = (0, BOOL(0));
+        all.is_some_and(|c| c.FindFamilyName(&HSTRING::from(name), &mut i, &mut ok).is_ok()) && ok.as_bool()
+    };
+    let mut runs = vec![];
+    for r in &l.runs {
+        let name = r.fonts.iter().find_map(|n| match n.as_str() {
+            "serif" => Some("Times New Roman"),
+            "monospace" | "ui-monospace" => Some("Consolas"),
+            "sans-serif" => Some("Arial"),
+            n => there(n).then_some(n),
+        });
+        let style = if r.slanted { DWRITE_FONT_STYLE_ITALIC } else { DWRITE_FONT_STYLE_NORMAL };
+        let form = f.CreateTextFormat(&HSTRING::from(name.unwrap_or("Arial")), None, DWRITE_FONT_WEIGHT(r.weight as i32), style, DWRITE_FONT_STRETCH_NORMAL, r.size.max(0.01), w!("en-us"))?;
+        form.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+        let text = f.CreateTextLayout(&r.text.encode_utf16().collect::<Vec<_>>(), &form, 0.0, 0.0)?;
+        let (mut m, mut line, mut n) = (DWRITE_TEXT_METRICS::default(), [DWRITE_LINE_METRICS::default()], 0);
+        text.GetMetrics(&mut m)?;
+        text.GetLineMetrics(Some(&mut line), &mut n)?;
+        runs.push((text, m.widthIncludingTrailingWhitespace, line[0].baseline));
+    }
+    let (mut x, mut y) = (l.x - l.side * runs.iter().map(|r| r.1).sum::<f32>(), l.y);
+    for (r, (text, wide, base)) in l.runs.iter().zip(&runs) {
+        (x, y) = (x + r.off.0, y + r.off.1);
+        let c = |by: u32| (r.color >> by & 255) as f32 / 255.0;
+        let brush = t.CreateSolidColorBrush(&D2D1_COLOR_F { r: c(16), g: c(8), b: c(0), a: r.part }, None)?;
+        let ([a, b, c, d, e, f], top) = (l.at, y - base);
+        t.SetTransform([a * k, b * k, c * k, d * k, (e + a * x + c * top) * k, (f + b * x + d * top) * k].as_ptr() as _);
+        t.DrawTextLayout(Default::default(), text, &brush, None, 0, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+        x += wide;
+    }
+    Ok(())
 }
 
 /// Pixels of a GDI bitmap. Frees nothing.
@@ -436,6 +533,28 @@ mod tests {
             for (w, h) in [(20_000, 20_000), (34_000, 32_000)] {
                 assert!(decode(&claims(w, h), 0).is_err(), "{w}x{h}");
             }
+        })
+        .join()
+        .unwrap();
+    }
+    #[test]
+    fn drawings_are_drawn() {
+        std::thread::spawn(|| {
+            unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.unwrap();
+            let draw = |s: &str| drawn(&smooth_core::svg::read(s.as_bytes()).unwrap(), 100).unwrap();
+            let p = draw(
+                r##"<svg viewBox="0 0 10 5"><style>.a{fill:red}</style><linearGradient id="g"><stop stop-color="lime"/><stop offset="1" stop-color="lime"/></linearGradient>
+                <clipPath id="c"><circle cx="8" cy="2" r="1"/></clipPath><rect id="r" class="a" width="2" height="2"/><use href="#r" x="3" style="fill:blue"/>
+                <path d="M6 0a1 1 0 012 0v4H6z" fill="url(#g)" clip-path="url(#c)"/><text x="0" y="5" font-size="3">MM</text></svg>"##,
+            );
+            let at = |p: &Pixels, x: u32, y: u32| <[u8; 4]>::try_from(&p.bgra[((y * p.w + x) * 4) as usize..][..4]).unwrap();
+            assert_eq!((p.w, p.h), (100, 50));
+            // The colour it has itself stays, whatever it is used with.
+            assert_eq!([(10, 10), (40, 10), (25, 10), (78, 20), (62, 20)].map(|(x, y)| at(&p, x, y)), [[0, 0, 255, 255], [0, 0, 255, 255], [255; 4], [0, 255, 0, 255], [255; 4]]);
+            let black = |y: std::ops::Range<u32>| y.flat_map(|y| (0..60).map(move |x| (x, y))).filter(|(x, y)| at(&p, *x, *y)[2] < 99).count();
+            assert!(black(28..50) > 100 && black(21..27) == 0);
+            // A light one would not be seen on white.
+            assert_eq!(at(&draw(r#"<svg viewBox="0 0 9 9"><rect width="5" height="5" fill="white"/></svg>"#), 90, 90), [0x20, 0x20, 0x20, 255]);
         })
         .join()
         .unwrap();

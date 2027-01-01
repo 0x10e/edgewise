@@ -978,3 +978,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = Aplankų dydžiai
 Select a file to look at it = Pasirinkite failą, kurį norite peržiūrėti
 Windows cannot play this file = „Windows“ negali paleisti šio failo
+Close tab = Uždaryti skirtuką
+Close other tabs = Uždaryti kitus skirtukus
+Close tabs to the right = Uždaryti skirtukus dešinėje
+Duplicate tab = Dubliuoti skirtuką
+Reopen closed tab = Iš naujo atidaryti uždarytą skirtuką
+Copy address = Kopijuoti adresą
+Edit address = Redaguoti adresą
+Rotate left = Pasukti į kairę
+Rotate right = Pasukti į dešinę
+Full screen = Visas ekranas
+triangles = trikampių

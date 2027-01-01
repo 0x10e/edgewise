@@ -975,3 +975,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = Ukuran folder
 Select a file to look at it = Pilih file untuk melihatnya
 Windows cannot play this file = Windows tidak dapat memutar file ini
+Close tab = Tutup tab
+Close other tabs = Tutup tab lainnya
+Close tabs to the right = Tutup tab di sebelah kanan
+Duplicate tab = Duplikatkan tab
+Reopen closed tab = Buka kembali tab yang ditutup
+Copy address = Salin alamat
+Edit address = Edit alamat
+Rotate left = Putar ke kiri
+Rotate right = Putar ke kanan
+Full screen = Layar penuh
+triangles = segitiga

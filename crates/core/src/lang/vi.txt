@@ -977,3 +977,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = Kích thước thư mục
 Select a file to look at it = Chọn một tệp để xem
 Windows cannot play this file = Windows không thể phát tệp này
+Close tab = Đóng tab
+Close other tabs = Đóng các tab khác
+Close tabs to the right = Đóng các tab bên phải
+Duplicate tab = Nhân đôi tab
+Reopen closed tab = Mở lại tab đã đóng
+Copy address = Sao chép địa chỉ
+Edit address = Chỉnh sửa địa chỉ
+Rotate left = Xoay trái
+Rotate right = Xoay phải
+Full screen = Toàn màn hình
+triangles = tam giác

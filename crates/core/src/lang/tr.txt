@@ -976,3 +976,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = Klasör boyutları
 Select a file to look at it = Görmek için bir dosya seçin
 Windows cannot play this file = Windows bu dosyayı oynatamıyor
+Close tab = Sekmeyi kapat
+Close other tabs = Diğer sekmeleri kapat
+Close tabs to the right = Sağdaki sekmeleri kapat
+Duplicate tab = Sekmeyi çoğalt
+Reopen closed tab = Kapatılan sekmeyi yeniden aç
+Copy address = Adresi kopyala
+Edit address = Adresi düzenle
+Rotate left = Sola döndür
+Rotate right = Sağa döndür
+Full screen = Tam ekran
+triangles = üçgen

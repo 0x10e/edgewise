@@ -978,3 +978,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = Veľkosti priečinkov
 Select a file to look at it = Vyberte súbor, ktorý chcete zobraziť
 Windows cannot play this file = Windows tento súbor neprehrá
+Close tab = Zavrieť kartu
+Close other tabs = Zavrieť ostatné karty
+Close tabs to the right = Zavrieť karty vpravo
+Duplicate tab = Duplikovať kartu
+Reopen closed tab = Znova otvoriť zatvorenú kartu
+Copy address = Kopírovať adresu
+Edit address = Upraviť adresu
+Rotate left = Otočiť doľava
+Rotate right = Otočiť doprava
+Full screen = Celá obrazovka
+triangles = trojuholníkov

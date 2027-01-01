@@ -974,3 +974,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = Dimensiunile folderelor
 Select a file to look at it = Selectați un fișier pentru a-l vedea
 Windows cannot play this file = Windows nu poate reda acest fișier
+Close tab = Închide fila
+Close other tabs = Închide celelalte file
+Close tabs to the right = Închide filele din dreapta
+Duplicate tab = Dublează fila
+Reopen closed tab = Redeschide fila închisă
+Copy address = Copiază adresa
+Edit address = Editează adresa
+Rotate left = Rotește la stânga
+Rotate right = Rotește la dreapta
+Full screen = Ecran complet
+triangles = de triunghiuri

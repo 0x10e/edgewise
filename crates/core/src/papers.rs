@@ -2,6 +2,7 @@
 //!
 //! All three are archives of XML. This reads what matters for a look: texts and how big they are, pictures, colours and places.
 //! Every limit here is against files that were made to be a burden; a real one does not come near.
+use crate::charts::chart;
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 
@@ -74,6 +75,15 @@ impl<R: Read + Seek> Zip<R> {
         x.kids.iter().filter(|k| k.attr("TargetMode") != "External").map(|k| (k.attr("Id").into(), (k.attr("Type").rsplit('/').next().unwrap_or("").into(), join(dir, k.attr("Target"))))).collect()
     }
 }
+impl<R: Read + Seek> Zip<R> {
+    fn colors(&mut self, l: &Links) -> Scheme {
+        scheme(self.parts(l, &["theme"]).values().next(), None)
+    }
+    /// What is linked to by these kinds of links.
+    fn parts(&mut self, l: &Links, kinds: &[&str]) -> HashMap<String, Node> {
+        l.values().filter(|l| kinds.contains(&l.0.as_str())).filter_map(|l| Some((l.1.clone(), self.xml(&l.1)?))).collect()
+    }
+}
 fn num(b: &[u8], at: usize, len: usize) -> Option<u64> {
     Some(b.get(at..at + len)?.iter().rev().fold(0, |n, b| n << 8 | *b as u64))
 }
@@ -96,34 +106,36 @@ fn join(dir: &str, to: &str) -> String {
 
 /// An element without the prefix of its name.
 #[derive(Debug, Default)]
-struct Node {
-    name: String,
-    attrs: Vec<(String, String)>,
-    kids: Vec<Node>,
-    text: String,
+pub(crate) struct Node {
+    pub name: String,
+    pub attrs: Vec<(String, String)>,
+    pub kids: Vec<Node>,
+    pub text: String,
+    /// Where it stands in the text of the one it is in.
+    pub from: usize,
 }
 impl Node {
-    fn attr(&self, name: &str) -> &str {
+    pub fn attr(&self, name: &str) -> &str {
         self.attrs.iter().find(|a| a.0 == name).map_or("", |a| &a.1)
     }
     /// The same by the name without its prefix.
-    fn any(&self, name: &str) -> &str {
+    pub fn any(&self, name: &str) -> &str {
         self.attrs.iter().find(|a| bare(&a.0) == name).map_or("", |a| &a.1)
     }
-    fn num(&self, name: &str) -> Option<f32> {
+    pub fn num(&self, name: &str) -> Option<f32> {
         self.attr(name).parse().ok()
     }
-    fn kid(&self, name: &str) -> Option<&Node> {
+    pub fn kid(&self, name: &str) -> Option<&Node> {
         self.kids.iter().find(|k| k.name == name)
     }
-    fn at(&self, path: &str) -> Option<&Node> {
+    pub fn at(&self, path: &str) -> Option<&Node> {
         path.split('/').try_fold(self, |n, p| n.kid(p))
     }
-    fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Node> {
+    pub fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Node> {
         self.kids.iter().filter(move |k| k.name == name)
     }
     /// Somewhere below.
-    fn find(&self, name: &str) -> Option<&Node> {
+    pub fn find(&self, name: &str) -> Option<&Node> {
         self.kids.iter().find_map(|k| if k.name == name { Some(k) } else { k.find(name) })
     }
 }
@@ -162,7 +174,7 @@ fn plain(s: &str) -> String {
     out + rest
 }
 /// The element at the top. One that is cut off in the middle ends there.
-fn parse(s: &str) -> Option<Node> {
+pub(crate) fn parse(s: &str) -> Option<Node> {
     let mut open = vec![Node::default()];
     let mut rest = s;
     while let Some(i) = rest.find('<') {
@@ -211,7 +223,7 @@ fn parse(s: &str) -> Option<Node> {
         }
         let (tag, closed) = tag.strip_suffix('/').map_or((tag, false), |t| (t, true));
         let (name, mut more) = tag.split_once(|c: char| c.is_ascii_whitespace()).unwrap_or((tag, ""));
-        let mut n = Node { name: bare(name).into(), ..Default::default() };
+        let mut n = Node { name: bare(name).into(), from: open.last()?.text.len(), ..Default::default() };
         while let Some((k, v)) = more.split_once('=') {
             let v = v.trim_start();
             let Some(q) = v.chars().next().filter(|q| matches!(q, '"' | '\'')) else { break };
@@ -269,6 +281,8 @@ pub struct Shape {
     pub round: f32,
     /// What it looks like when it is not a box, in parts of its size.
     pub outline: Vec<Vec<(f32, f32)>>,
+    /// That is a line, which does not go back to where it began.
+    pub open: bool,
     /// Just a line from corner to corner; whether it goes up.
     pub stroke: Option<bool>,
     pub picture: Option<String>,
@@ -292,7 +306,7 @@ pub struct Deck {
 const EMU: f32 = 12700.0;
 
 /// The colours of a design, by the names slides use for them.
-type Scheme = HashMap<String, u32>;
+pub(crate) type Scheme = HashMap<String, u32>;
 fn scheme(theme: Option<&Node>, map: Option<&Node>) -> Scheme {
     let mut s = Scheme::new();
     for k in theme.and_then(|t| t.at("themeElements/clrScheme")).iter().flat_map(|c| &c.kids) {
@@ -310,7 +324,7 @@ fn scheme(theme: Option<&Node>, map: Option<&Node>) -> Scheme {
     s
 }
 /// The colour an element like `solidFill` holds. `ph`: what stands in for "the one of the shape".
-fn color(of: &Node, s: &Scheme, ph: Option<u32>) -> Option<u32> {
+pub(crate) fn color(of: &Node, s: &Scheme, ph: Option<u32>) -> Option<u32> {
     let c = of.kids.iter().find(|k| matches!(k.name.as_str(), "srgbClr" | "schemeClr" | "sysClr" | "prstClr"))?;
     let base = match c.name.as_str() {
         "srgbClr" => u32::from_str_radix(c.attr("val"), 16).ok()?,
@@ -340,7 +354,7 @@ fn color(of: &Node, s: &Scheme, ph: Option<u32>) -> Option<u32> {
     }
     Some(p.iter().fold(0, |n, c| n << 8 | c.round().clamp(0.0, 255.0) as u32))
 }
-fn filling(of: &Node, s: &Scheme, ph: Option<u32>) -> (Vec<(f32, u32)>, bool) {
+pub(crate) fn filling(of: &Node, s: &Scheme, ph: Option<u32>) -> (Vec<(f32, u32)>, bool) {
     match of.name.as_str() {
         "solidFill" | "bgRef" | "fillRef" => (color(of, s, ph).map(|c| (0.0, c)).into_iter().collect(), false),
         "gradFill" => {
@@ -367,6 +381,9 @@ struct Basis<'a> {
     master: Option<&'a Node>,
     colors: &'a Scheme,
     links: &'a Links,
+    /// Charts and drawings that are files of their own.
+    parts: &'a HashMap<String, Node>,
+    mark: char,
 }
 impl Basis<'_> {
     /// The places for text that this one stands for, nearest first.
@@ -421,7 +438,7 @@ impl Basis<'_> {
                         out.extend(self.shape(n, ph, g));
                     }
                 }
-                "graphicFrame" => self.table(n, g, out),
+                "graphicFrame" => self.frame(n, g, out),
                 _ => {}
             }
         }
@@ -556,8 +573,19 @@ impl Basis<'_> {
             });
         }
     }
-    fn table(&self, n: &Node, g: Group, out: &mut Vec<Shape>) {
-        let (Some(t), Some(at)) = (n.at("graphic/graphicData/tbl"), n.kid("xfrm").and_then(|x| self.place(x, g))) else { return };
+    /// A table, a chart or a drawing of boxes and arrows.
+    fn frame(&self, n: &Node, g: Group, out: &mut Vec<Shape>) {
+        let (Some(d), Some(at)) = (n.at("graphic/graphicData"), n.kid("xfrm").and_then(|x| self.place(x, g))) else { return };
+        let part = |id: &str| self.parts.get(&self.links.get(id)?.1);
+        if let Some(c) = d.kid("chart").and_then(|c| part(c.any("id"))) {
+            out.extend(chart(c, self.colors, at.w, at.h, self.mark).into_iter().map(|s| Shape { x: s.x + at.x, y: s.y + at.y, ..s }));
+        } else if let Some(t) = d.kid("relIds").and_then(|r| part(r.any("dm"))?.find("dataModelExt")).and_then(|e| part(e.attr("relId"))?.kid("spTree")) {
+            self.shapes(t, Group { x: at.x, y: at.y, ..g }, true, out);
+        } else if let Some(t) = d.kid("tbl") {
+            self.table(t, at, g, out);
+        }
+    }
+    fn table(&self, t: &Node, at: Shape, g: Group, out: &mut Vec<Shape>) {
         let wide: Vec<f32> = t.kid("tblGrid").iter().flat_map(|g| g.all("gridCol")).map(|c| c.num("w").unwrap_or(0.0) / EMU * g.kx).collect();
         let edge = self.colors.get("tx1").copied().unwrap_or(0);
         let mut y = at.y;
@@ -619,7 +647,7 @@ fn outline(c: &Node) -> Vec<Vec<(f32, f32)>> {
 }
 
 /// The slides of a presentation.
-pub fn deck<R: Read + Seek>(z: &mut Zip<R>) -> Option<Deck> {
+pub fn deck<R: Read + Seek>(z: &mut Zip<R>, mark: char) -> Option<Deck> {
     let top = z.xml("ppt/presentation.xml")?;
     let links = z.links("ppt/presentation.xml");
     let size = top.kid("sldSz")?;
@@ -667,7 +695,8 @@ pub fn deck<R: Read + Seek>(z: &mut Zip<R>) -> Option<Deck> {
         }
         out.push(back);
         let shows = |n: Option<&Node>| n.is_none_or(|n| n.attr("showMasterSp") != "0");
-        let basis = |links| Basis { layout: l.0.as_ref(), master: m.0.as_ref(), colors: &colors, links };
+        let more = z.parts(&own, &["chart", "diagramData", "diagramDrawing"]);
+        let basis = |links| Basis { layout: l.0.as_ref(), master: m.0.as_ref(), colors: &colors, links, parts: &more, mark };
         for (n, links, on) in [(m.0.as_ref(), &m.1, shows(Some(&slide)) && shows(l.0.as_ref())), (l.0.as_ref(), &l.1, shows(Some(&slide))), (Some(&slide), &own, true)] {
             if let Some(t) = n.filter(|_| on).and_then(|n| n.at("cSld/spTree")) {
                 basis(links).shapes(t, g, std::ptr::eq(links, &own), &mut out);
@@ -682,6 +711,8 @@ pub fn deck<R: Read + Seek>(z: &mut Zip<R>) -> Option<Deck> {
 pub enum Block {
     Text(Para),
     Picture(String, f32, f32),
+    /// What it is drawn of, and how large that is.
+    Chart(Vec<Shape>, f32, f32),
     /// The cells of a row with the part of the width each has.
     Row(Vec<(f32, Vec<Para>)>),
 }
@@ -723,6 +754,9 @@ struct Writing {
     lists: HashMap<(String, usize), bool>,
     counts: HashMap<(String, usize), usize>,
     links: Links,
+    charts: HashMap<String, Node>,
+    colors: Scheme,
+    mark: char,
 }
 impl Writing {
     fn para(&mut self, p: &Node, pictures: &mut Vec<Block>) -> Para {
@@ -767,6 +801,8 @@ impl Writing {
                     let v = |a: &str| size.and_then(|s| s.num(a)).unwrap_or(0.0) / EMU;
                     if let Some((_, to)) = r.find("blip").and_then(|b| self.links.get(b.any("embed"))) {
                         pictures.push(Block::Picture(to.clone(), v("cx"), v("cy")));
+                    } else if let Some(c) = r.find("chart").and_then(|c| self.charts.get(&self.links.get(c.any("id"))?.1)) {
+                        pictures.push(Block::Chart(chart(c, &self.colors, v("cx"), v("cy"), self.mark), v("cx"), v("cy")));
                     }
                 }
                 "pPr" | "rPr" | "del" | "instrText" => {}
@@ -803,7 +839,7 @@ impl Writing {
                             let text = inner.into_iter().flat_map(|b| match b {
                                 Block::Text(p) => vec![p],
                                 Block::Row(r) => r.into_iter().flat_map(|c| c.1).collect(),
-                                Block::Picture(..) => vec![],
+                                Block::Picture(..) | Block::Chart(..) => vec![],
                             });
                             row.push((wide, text.collect()));
                         }
@@ -827,10 +863,12 @@ fn listing(n: &Node) -> (String, usize) {
     (v("numId").into(), v("ilvl").parse().unwrap_or(0))
 }
 /// The text of a document from top to bottom.
-pub fn document<R: Read + Seek>(z: &mut Zip<R>) -> Option<Vec<Block>> {
+pub fn document<R: Read + Seek>(z: &mut Zip<R>, mark: char) -> Option<Vec<Block>> {
     let name = "word/document.xml";
     let top = z.xml(name)?;
-    let mut w = Writing { styles: HashMap::new(), listed: HashMap::new(), base: Manner::default(), normal: String::new(), lists: HashMap::new(), counts: HashMap::new(), links: z.links(name) };
+    let links = z.links(name);
+    let (charts, colors) = (z.parts(&links, &["chart"]), z.colors(&links));
+    let mut w = Writing { styles: HashMap::new(), listed: HashMap::new(), base: Manner::default(), normal: String::new(), lists: HashMap::new(), counts: HashMap::new(), links, charts, colors, mark };
     if let Some(s) = z.xml("word/styles.xml") {
         let d = |k: &str| s.at(k).map(Manner::of).unwrap_or_default();
         w.base = d("docDefaults/rPrDefault/rPr").over(d("docDefaults/pPrDefault/pPr"));
@@ -883,10 +921,62 @@ pub struct Table {
     pub rows: Vec<(usize, Vec<Cell>)>,
     /// There is more than what is here.
     pub more: bool,
+    /// What lies over the cells, from the corner of the first one.
+    pub over: Vec<Over>,
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Over {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub picture: Option<String>,
+    pub shapes: Vec<Shape>,
 }
 const ROWS: usize = 2000;
+/// How high a row is shown.
+pub const ROW: f32 = 25.0;
+impl Table {
+    /// How wide a column is shown.
+    pub fn width(&self, i: usize) -> f32 {
+        self.wide.get(&i).map_or(72.0, |w| if *w > 0.0 { (w * 7.4 + 8.0).min(600.0) } else { 0.0 })
+    }
+    /// Puts what a sheet has lying on it where it belongs.
+    fn lay<R: Read + Seek>(&mut self, z: &mut Zip<R>, name: &str, colors: &Scheme, mark: char) {
+        let Some(top) = z.xml(name) else { return };
+        let links = z.links(name);
+        let charts = z.parts(&links, &["chart"]);
+        // A point has 12700 of their units, and what is shown here 9525.
+        let px = |n: Option<&Node>, a: &str| n.and_then(|n| n.num(a)).unwrap_or(0.0) / 9525.0;
+        let spot = |t: &Table, n: &Node| {
+            let v = |k: &str| n.kid(k).and_then(|k| k.text.trim().parse::<f32>().ok()).unwrap_or(0.0);
+            let (c, r) = (v("col").clamp(0.0, 400.0) as usize, v("row").clamp(0.0, ROWS as f32) as usize);
+            ((0..c).map(|i| t.width(i)).sum::<f32>() + (v("colOff") / 9525.0).min(t.width(c)), r as f32 * ROW + (v("rowOff") / 9525.0).min(ROW))
+        };
+        for a in top.kids.iter().take(200) {
+            let (x, y) = a.kid("from").map_or_else(|| (px(a.kid("pos"), "x"), px(a.kid("pos"), "y")), |f| spot(self, f));
+            let (w, h) = a.kid("to").map(|t| spot(self, t)).map_or_else(|| (px(a.kid("ext"), "cx"), px(a.kid("ext"), "cy")), |t| (t.0 - x, t.1 - y));
+            let (w, h) = if w < 1.0 || h < 1.0 { (900.0, 560.0) } else { (w, h) };
+            let of = |id: &str| links.get(id).map(|l| l.1.clone());
+            let picture = a.kid("pic").and_then(|p| p.find("blip")).and_then(|b| of(b.any("embed")));
+            let shapes = a.kid("graphicFrame").and_then(|g| g.find("chart")).and_then(|c| charts.get(&of(c.any("id"))?)).map(|c| {
+                let all = chart(c, colors, w * 0.75, h * 0.75, mark);
+                let back = Shape { w: w * 0.75, h: h * 0.75, fill: vec![(0.0, colors.get("bg1").copied().unwrap_or(0xffffff))], line: Some((0.75, 0xd0d0d0)), ..Default::default() };
+                std::iter::once(back).chain(all).collect::<Vec<_>>()
+            });
+            if picture.is_some() || shapes.is_some() {
+                self.over.push(Over { x, y, w, h, picture, shapes: shapes.unwrap_or_default() });
+            }
+        }
+        // They stand beside rows that have nothing in them, so those are needed too.
+        let Some(last) = self.over.iter().map(|o| ((o.y + o.h) / ROW) as usize + 1).max() else { return };
+        let last = last.max(self.rows.last().map_or(0, |r| r.0)).min(ROWS);
+        let mut have = std::mem::take(&mut self.rows).into_iter().peekable();
+        self.rows = (1..=last).map(|n| have.next_if(|r| r.0 == n).unwrap_or((n, vec![]))).collect();
+    }
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-enum Form {
+pub(crate) enum Form {
     #[default]
     General,
     Date,
@@ -895,7 +985,7 @@ enum Form {
     /// Decimals, whether thousands are set apart, whether it is a percentage.
     Number(usize, bool, bool),
 }
-fn form(id: usize, own: Option<&str>) -> Form {
+pub(crate) fn form(id: usize, own: Option<&str>) -> Form {
     let code = match (own, id) {
         (Some(c), _) => c,
         (_, 1) => "0",
@@ -930,7 +1020,7 @@ fn form(id: usize, own: Option<&str>) -> Form {
     }
 }
 /// A number the way the cell shows it. `mark`: what stands before decimals.
-fn written(v: f64, f: Form, mark: char) -> String {
+pub(crate) fn written(v: f64, f: Form, mark: char) -> String {
     let day = || crate::date::Date::from_days(v.floor() as i64 - 25569).key();
     let time = || {
         let m = (v.fract() * 1440.0).round() as i64 % 1440;
@@ -993,7 +1083,7 @@ pub fn sheet<R: Read + Seek>(z: &mut Zip<R>, which: usize, mark: char) -> Option
             t.wide.insert(i.saturating_sub(1), if c.attr("hidden") == "1" { 0.0 } else { v("width") });
         }
     }
-    for (i, r) in n.kid("sheetData")?.all("row").enumerate() {
+    for (i, r) in n.kid("sheetData").iter().flat_map(|s| s.all("row")).enumerate() {
         let mut row = vec![];
         for (k, c) in r.all("c").enumerate() {
             let column = c.attr("r").bytes().take_while(u8::is_ascii_uppercase).fold(0usize, |n, b| (n * 26 + (b - b'A') as usize + 1).min(1 << 20));
@@ -1024,6 +1114,13 @@ pub fn sheet<R: Read + Seek>(z: &mut Zip<R>, which: usize, mark: char) -> Option
             }
         }
         t.rows.push((r.attr("r").parse().unwrap_or(i + 1), row));
+    }
+    // It stands behind all the rows, where the reading may have stopped before.
+    if let Some(d) = raw.rfind("<drawing ").and_then(|at| parse(&raw[at..])) {
+        if let Some((_, to)) = z.links(name).get(d.any("id")) {
+            let colors = z.colors(&links);
+            t.lay(z, to, &colors, mark);
+        }
     }
     Some(t)
 }
@@ -1126,7 +1223,7 @@ mod tests {
             ("ppt/theme/t.xml", "<a:theme><a:themeElements><a:clrScheme><a:dk1><a:sysClr val=\"windowText\" lastClr=\"101010\"/></a:dk1><a:lt1><a:srgbClr val=\"FAFAFA\"/></a:lt1><a:accent1><a:srgbClr val=\"204060\"/></a:accent1></a:clrScheme></a:themeElements></a:theme>".into()),
         ];
         let files: Vec<(&str, &str)> = files.iter().map(|f| (f.0, f.1.as_str())).collect();
-        let d = deck(&mut zip(&files)).unwrap();
+        let d = deck(&mut zip(&files), '.').unwrap();
         assert_eq!((d.w, d.h, d.slides.len()), (960.0, 540.0, 1));
         let [back, title, dot, pic] = &d.slides[0].shapes[..] else { panic!("{:?}", d.slides[0].shapes) };
         assert_eq!(back.fill, [(0.0, 0x101010)]);
@@ -1151,7 +1248,7 @@ mod tests {
                 <w:style w:type=\"paragraph\" w:styleId=\"L\"><w:pPr><w:numPr><w:numId w:val=\"1\"/></w:numPr></w:pPr></w:style></w:styles>"),
             ("word/numbering.xml", "<w:numbering><w:abstractNum w:abstractNumId=\"7\"><w:lvl w:ilvl=\"0\"><w:numFmt w:val=\"decimal\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"7\"/></w:num></w:numbering>"),
         ];
-        let all = document(&mut zip(&files)).unwrap();
+        let all = document(&mut zip(&files), '.').unwrap();
         let [Block::Text(a), Block::Text(b), Block::Text(c), Block::Picture(p, w, h), Block::Row(r)] = &all[..] else { panic!("{all:?}") };
         assert_eq!((a.text.as_str(), a.size, a.bold), ("Title", 20.0, true));
         assert_eq!((b.text.as_str(), b.mark.as_str(), b.size, b.bold), ("one two", "1.", 12.0, false));

@@ -976,3 +976,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = Mappstorlekar
 Select a file to look at it = Markera en fil för att titta på den
 Windows cannot play this file = Windows kan inte spela upp filen
+Close tab = Stäng flik
+Close other tabs = Stäng andra flikar
+Close tabs to the right = Stäng flikar till höger
+Duplicate tab = Duplicera flik
+Reopen closed tab = Öppna stängd flik igen
+Copy address = Kopiera adress
+Edit address = Redigera adress
+Rotate left = Rotera åt vänster
+Rotate right = Rotera åt höger
+Full screen = Helskärm
+triangles = trianglar

@@ -979,3 +979,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = Tamaños de las carpetas
 Select a file to look at it = Selecciona un archivo para verlo
 Windows cannot play this file = Windows no puede reproducir este archivo
+Close tab = Cerrar pestaña
+Close other tabs = Cerrar las demás pestañas
+Close tabs to the right = Cerrar pestañas a la derecha
+Duplicate tab = Duplicar pestaña
+Reopen closed tab = Volver a abrir pestaña cerrada
+Copy address = Copiar dirección
+Edit address = Editar dirección
+Rotate left = Girar a la izquierda
+Rotate right = Girar a la derecha
+Full screen = Pantalla completa
+triangles = triángulos

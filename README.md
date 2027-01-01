@@ -25,16 +25,17 @@ their outer sides, away from where they meet. It can hide by itself, always or o
 touch the edge of the screen and it comes out from under the pointer, spreading to both sides. If you like, it also comes out
 when a program wants you.
 
-**Files** open in a window that looks and works like the File Explorer, with tabs, the same menus, the same navigation pane and the same keys, because the
+**Files** open in a window that looks and works like the File Explorer, with tabs, the menus of Windows 11, the same navigation pane and the same keys, because the
 list itself is that of Windows. What is different: folders have a size, and a search finds names on a drive with more than a million files within
 milliseconds. Switch it on with *Settings → General → Replace File Explorer* or in the setup. Folders and <kbd>Win</kbd>+<kbd>E</kbd> open there then. Switch it off,
 and Windows is as it was.
 
 ![Files: a folder with the sizes of the folders in it](docs/images/files.png)
 
-- **Quick preview:** select a file and press <kbd>Alt</kbd>+<kbd>Space</kbd> to see it at once, without opening a program: pictures, moving GIFs, films, music, PDF,
-  PowerPoint, Word, Excel, text, code and archives. The arrow keys go on to the next file, the wheel scrolls or zooms, <kbd>Space</kbd> stops what plays, and
-  <kbd>Esc</kbd> closes it. No Office is needed for it. Slides and documents are drawn simply: texts, pictures, colours and tables are there, charts and effects are not.
+- **Quick preview:** select a file and press <kbd>Alt</kbd>+<kbd>Space</kbd> to see it at once, without opening a program: pictures, moving GIFs, SVG, films, music, PDF,
+  PowerPoint, Word, Excel, text, code, archives and 3D models (OBJ, FBX, glTF, GLB, STL, PLY, 3MF, DAE, 3DS and OFF). The arrow keys go on to the next file, the wheel scrolls or zooms,
+  a model turns as you drag it, <kbd>Space</kbd> stops what plays, and <kbd>Esc</kbd> closes it. No Office is needed for it. Slides and documents are drawn simply: texts, pictures,
+  colours, tables and charts are there, effects are not.
 - **Sizes of folders** are there at once from the index, and folders are counted again when you open the one they are in. That happens with the lowest
   priority Windows has, the small ones first. Large folders are only counted again when the index is more than an hour old and the PC is plugged in.
 - **The index** holds the names of files and the sizes of folders, and nothing of what is in them. It is made once a day in the background, and the one

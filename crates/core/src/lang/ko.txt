@@ -974,3 +974,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = 폴더 크기
 Select a file to look at it = 볼 파일을 선택하세요
 Windows cannot play this file = Windows에서 이 파일을 재생할 수 없습니다
+Close tab = 탭 닫기
+Close other tabs = 다른 탭 닫기
+Close tabs to the right = 오른쪽 탭 닫기
+Duplicate tab = 탭 복제
+Reopen closed tab = 닫은 탭 다시 열기
+Copy address = 주소 복사
+Edit address = 주소 편집
+Rotate left = 왼쪽으로 회전
+Rotate right = 오른쪽으로 회전
+Full screen = 전체 화면
+triangles = 개의 삼각형

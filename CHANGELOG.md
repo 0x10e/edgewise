@@ -3,6 +3,35 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Edgewise: what they will notice, in plain words.
 
+## 0.8.1
+
+### New
+
+- Files: a right click opens the menu of Windows 11, with cut, copy, rename, share and delete in a row at the top, what your programs add to it, and
+  *Show more options* for the older menu. <kbd>Shift</kbd>+right click opens the older one at once. The list on the left has it too. Who has gone back to the older menu
+  for all of Windows keeps that.
+- Files does more of what the File Explorer does: everything that can be made under *New*, a right click on tabs, on the address and on the arrows, files dropped on
+  tabs and on the address, closed tabs that come back with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>, the details pane, the full screen with <kbd>F11</kbd>, network drives, and buttons that
+  fit what is selected, such as *Extract all*, *Rotate*, *Set as background* and *Empty Recycle Bin*.
+- <kbd>Ctrl</kbd>+wheel goes through the sizes of icons and the kinds of lists.
+- Quick preview shows 3D models: OBJ, FBX, glTF, GLB, STL, PLY, 3MF, DAE, 3DS and OFF, with their colours and pictures. Drag to turn, the wheel comes closer, and the right
+  button moves them.
+- Quick preview shows SVG drawings as pictures, and the charts in PowerPoint, Word and Excel.
+- Quick preview has a slider for the volume, which stays as you leave it.
+
+### Better
+
+- Lists glide under the wheel, folders, tabs and sizes change with a soft movement, and all of it keeps to the rate of the screen it is on, whether that
+  has 60 Hz or 240 Hz. So do pictures that are zoomed and PDF pages in the quick preview.
+- *End task* in the menus of the bar has an icon.
+
+### Fixed
+
+- A folder opens in the tab you are in, never in a window of its own. Several at once open as tabs, also through the older menu. Archives open there too, if they belong to
+  Windows.
+- While files are deleted, the window can be used, and tabs and the window can be closed.
+- Dragging a picture that was zoomed in no longer closes the window with files.
+
 ## 0.8.0
 
 ### New

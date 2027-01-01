@@ -977,3 +977,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = Kansioiden koot
 Select a file to look at it = Valitse tiedosto, jota haluat katsoa
 Windows cannot play this file = Windows ei voi toistaa tätä tiedostoa
+Close tab = Sulje välilehti
+Close other tabs = Sulje muut välilehdet
+Close tabs to the right = Sulje oikealla olevat välilehdet
+Duplicate tab = Monista välilehti
+Reopen closed tab = Avaa suljettu välilehti uudelleen
+Copy address = Kopioi osoite
+Edit address = Muokkaa osoitetta
+Rotate left = Kierrä vasemmalle
+Rotate right = Kierrä oikealle
+Full screen = Koko näyttö
+triangles = kolmiota
