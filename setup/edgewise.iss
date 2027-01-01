@@ -1,5 +1,5 @@
 ; The setup. It only asks what is wanted: the program itself knows how to install and remove itself, so there is one way to do it.
-; ISCC setup\edgewise.iss /DVersion=0.9.0 /DSource=..\target\release\edgewise.exe /DName=edgewise-setup
+; ISCC setup\edgewise.iss /DVersion=0.10.0 /DSource=..\target\release\edgewise.exe /DName=edgewise-setup
 #define Arch Pos("arm64", Name) ? "arm64" : "x64compatible"
 [Setup]
 AppId=Edgewise
