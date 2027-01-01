@@ -3,7 +3,7 @@ use crate::look::{sign, Look, Sign};
 use smooth_compose::glass::{ease, fade, span};
 use smooth_compose::{Align, Bitmap, Gfx, Layer, Painter, TextStyle};
 use smooth_shapes::color::Color;
-use smooth_shapes::{rect, Rect};
+use smooth_shapes::{corner, rect, Rect};
 use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 use windows::core::*;
@@ -90,6 +90,10 @@ const ROW: f32 = 32.0;
 const LINE: f32 = 9.0;
 const TALL: f32 = 54.0;
 const PAD: f32 = 4.0;
+/// Above the first and below the last. What is lit leaves as much again, which makes `PAD` on all sides.
+const EDGE: f32 = PAD / 2.0;
+/// Windows rounds the menu with a circle of 8. What is lit lies `PAD` within, so its corners have the same middle.
+const LIT: f32 = (8.0 - PAD) * corner::REACH;
 
 pub fn style(size: f32, color: Color, align: Align) -> TextStyle {
     TextStyle { size, weight: 400, align, color, wrap: false }
@@ -209,10 +213,10 @@ impl<'a, T> Level<'a, T> {
         let wide = |s: &str, size| gfx.shared.measure(s, size, 400, None).0;
         let text = all.iter().map(|i| wide(&i.text, 14.0) + if i.keys.is_empty() { 0.0 } else { 28.0 + wide(i.keys, 12.0) } + if i.leads() { 28.0 } else { 0.0 }).fold(0.0, f32::max);
         // A long word in a row is cut rather than making all of it wide.
-        let row = |i: &Item<T>| if let What::Row(q) = &i.what { q.iter().map(|i| wide(&i.text, 11.0) + 10.0).fold(52.0, f32::max).min(70.0) * q.len() as f32 + PAD * 2.0 } else { 0.0 };
+        let row = |i: &Item<T>| if let What::Row(q) = &i.what { q.iter().map(|i| wide(&i.text, 11.0) + 10.0).fold(52.0, f32::max).min(70.0) * q.len() as f32 + EDGE * 2.0 } else { 0.0 };
         let w = (PAD * 2.0 + 22.0 + if columns.0 { 26.0 } else { 0.0 } + if columns.1 { 28.0 } else { 0.0 } + text.ceil() + 10.0).max(150.0);
         let w = all.iter().map(row).fold(w, f32::max).ceil();
-        let (mut y, mut cells) = (PAD, vec![]);
+        let (mut y, mut cells) = (EDGE, vec![]);
         for i in all {
             let h = match &i.what {
                 What::Line => LINE,
@@ -221,14 +225,14 @@ impl<'a, T> Level<'a, T> {
             };
             match &i.what {
                 What::Row(q) => {
-                    let each = (w - PAD * 2.0) / q.len() as f32;
-                    cells.extend(q.iter().enumerate().map(|(n, i)| (rect(PAD + each * n as f32, y, each, h), i, true)));
+                    let each = (w - EDGE * 2.0) / q.len() as f32;
+                    cells.extend(q.iter().enumerate().map(|(n, i)| (rect(EDGE + each * n as f32, y, each, h), i, true)));
                 }
                 _ => cells.push((rect(0.0, y, w, h), i, false)),
             }
             y += h;
         }
-        let h = y + PAD;
+        let h = y + EDGE;
         let l = Level { cells, popup, size: (w, h), hot: Cell::new(None), columns };
         l.paint(look)?;
         let _ = l.popup.appear(if over.is_some() { -8.0 } else { -(h * 0.3).min(60.0) });
@@ -244,12 +248,12 @@ impl<'a, T> Level<'a, T> {
                     continue;
                 }
                 if !row && self.hot.get() == Some(n) && i.usable {
-                    p.fill(r.inset(PAD, 2.0), 5.0, look.hover);
+                    p.fill(r.inset(PAD, EDGE), LIT, look.hover);
                 }
                 let col = if i.usable { look.text } else { look.faint };
                 if row {
                     if self.hot.get() == Some(n) && i.usable {
-                        p.fill(r.inset(1.0, 2.0), 5.0, look.hover);
+                        p.fill(r.inset(EDGE, EDGE), LIT, look.hover);
                     }
                     let mut q = r.inset(3.0, 9.0);
                     let s = q.cut_top(16.0);
@@ -328,7 +332,7 @@ impl<'a, T> Level<'a, T> {
         }
         let f = self.popup.frame();
         let k = self.popup.scale;
-        Level::new(gfx, owner, look, all, f.right - (4.0 * k) as i32, f.top + ((r.y - PAD) * k) as i32, Some(f.left + (4.0 * k) as i32)).ok()
+        Level::new(gfx, owner, look, all, f.right - (4.0 * k) as i32, f.top + ((r.y - EDGE) * k) as i32, Some(f.left + (4.0 * k) as i32)).ok()
     }
 }
 

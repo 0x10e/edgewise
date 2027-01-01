@@ -386,8 +386,6 @@ pub struct Browser {
     hops: Cell<isize>,
     /// What all these steps lead to, with the sign of each.
     trail: RefCell<Vec<(IShellItem, String)>>,
-    /// Which way it goes: -1 is out of a folder or back.
-    pub side: Cell<f32>,
     /// What it is about to look for, what it does look for, and at which of the steps that was.
     ask: RefCell<Option<Asked>>,
     search: RefCell<Option<(Asked, Search)>>,
@@ -409,7 +407,6 @@ impl Browser {
             step: Cell::new(0),
             hops: Cell::new(0),
             trail: Default::default(),
-            side: Cell::new(1.0),
             ask: Default::default(),
             search: Default::default(),
             asked: Default::default(),
@@ -434,13 +431,11 @@ impl Browser {
             return;
         }
         self.step.set(by);
-        self.side.set(by.signum() as f32);
         let _ = unsafe { self.pane.it.BrowseToIDList(std::ptr::null(), if by < 0 { SBSP_NAVIGATEBACK } else { SBSP_NAVIGATEFORWARD }) };
     }
     pub fn up(&self) {
         let to = self.over.borrow().clone();
         if let Some(to) = to {
-            self.side.set(-1.0);
             let _ = self.go(&to);
         }
     }

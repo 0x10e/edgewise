@@ -3,7 +3,7 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Edgewise: what they will notice, in plain words.
 
-## 0.8.1
+## 0.9.0
 
 ### New
 
@@ -21,7 +21,7 @@ those who use Edgewise: what they will notice, in plain words.
 
 ### Better
 
-- Lists glide under the wheel, folders, tabs and sizes change with a soft movement, and all of it keeps to the rate of the screen it is on, whether that
+- Lists glide under the wheel, sizes change softly, other tabs and folders are there at once, and all of it keeps to the rate of the screen it is on, whether that
   has 60 Hz or 240 Hz. So do pictures that are zoomed and PDF pages in the quick preview.
 - *End task* in the menus of the bar has an icon.
 

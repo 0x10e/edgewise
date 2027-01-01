@@ -378,8 +378,6 @@ impl Frame {
         if moves {
             self.hold(self.body());
         }
-        // It lies to the right of the one before, or takes its place from there when that is gone.
-        let side = if all.iter().position(|t| t.id == was).is_none_or(|w| w < n) { -1.0 } else { 1.0 };
         self.glide.stop();
         self.at.set(n);
         for (i, t) in all.iter().enumerate() {
@@ -395,7 +393,7 @@ impl Frame {
         }
         if moves {
             let _ = unsafe { RedrawWindow(Some(self.h), None, None, RDW_UPDATENOW | RDW_ALLCHILDREN) };
-            self.let_go(side);
+            self.change();
         }
         self.follow();
     }
@@ -421,7 +419,7 @@ impl Frame {
         let title = format!("{} - {}", t.name.borrow(), self.words.frame(50003, "File Explorer"));
         let _ = unsafe { SetWindowTextW(self.h, &HSTRING::from(title)) };
     }
-    /// What can be seen there stays in sight until `let_go`, whatever happens below it.
+    /// What can be seen there stays in sight until `change` or `let_go`, whatever happens below it.
     fn hold(&self, r: RECT) {
         if let Some(s) = self.stage.as_ref().filter(|_| !self.motion.get().reduced && unsafe { IsWindowVisible(self.h).as_bool() && !IsIconic(self.h).as_bool() }) {
             s.hold(r);
@@ -429,9 +427,16 @@ impl Frame {
             unsafe { SetTimer(Some(self.h), 4, 1500, None) };
         }
     }
-    fn let_go(&self, side: f32) {
+    /// Show what is there now at once: another tab or folder does not move in.
+    fn change(&self) {
         if let Some(s) = &self.stage {
-            match s.leave(side, &self.motion.get(), self.scale.get()) {
+            let _ = unsafe { KillTimer(Some(self.h), 4) };
+            s.clear();
+        }
+    }
+    fn let_go(&self) {
+        if let Some(s) = &self.stage {
+            match s.leave(&self.motion.get()) {
                 0 => {}
                 t => unsafe {
                     SetTimer(Some(self.h), 4, t, None);
@@ -449,7 +454,7 @@ impl Frame {
             return;
         }
         if what == Told::Stays as isize {
-            return self.let_go(0.0);
+            return self.let_go();
         }
         if what == Told::Arrived as isize {
             if !t.b.arrived() {
@@ -461,10 +466,9 @@ impl Frame {
             if t.b.hop() {
                 return;
             }
-            let side = -t.b.side.replace(1.0);
             if n == self.at.get() {
                 self.glide.stop();
-                self.let_go(side);
+                self.change();
             }
             *t.icon.borrow_mut() = t.b.place().and_then(|i| small_icon(&i));
             self.counted();
@@ -1810,7 +1814,7 @@ impl Frame {
                 if t.b.zoom(all > 0) {
                     self.glide.stop();
                 }
-                self.let_go(0.0);
+                self.let_go();
             }
             self.paint();
             return true;

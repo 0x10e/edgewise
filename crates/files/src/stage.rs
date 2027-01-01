@@ -1,6 +1,6 @@
-//! What was there slides away over what comes: a picture of it, above the windows of Windows, which the compositor moves at the
-//! rate of the screen. The folder below it is real all the time.
-use smooth_compose::glass::{ease, fade, span};
+//! What was there stays in sight until what comes is ready: a picture of it, above the windows of Windows. It goes at once, or the
+//! compositor fades it at the rate of the screen. What is below it is real all the time.
+use smooth_compose::glass::fade;
 use smooth_compose::{Bitmap, Gfx, Layer};
 use smooth_motion::Motion;
 use smooth_shapes::rect;
@@ -10,8 +10,8 @@ use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
+use windows::UI::Composition::ContainerVisual;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
-use windows::UI::Composition::{CompositionAnimation, ContainerVisual};
 use windows_numerics::{Vector2, Vector3};
 
 pub struct Stage {
@@ -57,24 +57,15 @@ impl Stage {
         };
         *self.sheet.borrow_mut() = put().ok();
     }
-    /// Let it go to one side: -1 is the left, 1 the right, 0 stays and only fades. How long until `clear` may be called.
-    pub fn leave(&self, side: f32, m: &Motion, scale: f32) -> u32 {
+    /// Let it fade where it is. How long until `clear` may be called.
+    pub fn leave(&self, m: &Motion) -> u32 {
         let all = self.sheet.borrow();
         let Some((_, l)) = all.as_ref() else { return 0 };
-        let time = m.content_in().mul_f32(1.5);
+        let time = m.content_in().mul_f32(0.825);
         if time.is_zero() || self.going.replace(true) {
             return 1;
         }
-        let run = || -> Result<()> {
-            fade(&l.visual, Some(1.0), 0.0, time.mul_f32(0.55), Default::default())?;
-            let c = &self.gfx.compositor;
-            let a = c.CreateVector3KeyFrameAnimation()?;
-            a.InsertKeyFrame(0.0, Vector3::default())?;
-            a.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: side * 56.0 * scale, Y: 0.0, Z: 0.0 }, &ease(c)?)?;
-            a.SetDuration(span(time))?;
-            l.visual.StartAnimation(h!("Offset"), &a.cast::<CompositionAnimation>()?)
-        };
-        let _ = run();
+        let _ = fade(&l.visual, Some(1.0), 0.0, time, Default::default());
         time.as_millis() as u32 + 30
     }
     pub fn clear(&self) {
