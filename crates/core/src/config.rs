@@ -180,7 +180,7 @@ choice!(
 );
 choice!(
     /// What the Start button looks like. `Picture`: the one chosen for it under `icons`.
-    StartButton { Smooth, Squares, Picture, Hidden }
+    StartButton { Kenar, Squares, Picture, Hidden }
 );
 choice!(StartSize { Small, Normal, Large });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave, Qwant, Startpage, Ecosia, Kagi, Own });
@@ -417,7 +417,7 @@ pub struct General {
     /// `auto`, or the code of one of the languages in `i18n`.
     pub language: String,
     pub name: String,
-    /// Of everything Smooth shows, in per cent.
+    /// Of everything Kenar shows, in per cent.
     #[serde(deserialize_with = "percent")]
     pub size: f32,
     pub replace_taskbar: bool,
@@ -1222,7 +1222,7 @@ impl Default for Bar {
             hidden_apps: vec![],
             always_show: vec![],
             icons: BTreeMap::new(),
-            start_button: StartButton::Smooth,
+            start_button: StartButton::Kenar,
             profiles: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],

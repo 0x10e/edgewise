@@ -1,5 +1,5 @@
 //! Asks Claude Code and Codex how much of their limits is used. What they write down by themselves only changes while they are used in a
-//! terminal. They sign in by themselves; Smooth sees percentages and times.
+//! terminal. They sign in by themselves; Kenar sees percentages and times.
 use smooth_core::usage::{self, Plan, Report};
 use smooth_platform::ask::{talk, Next};
 use smooth_platform::util;
@@ -131,7 +131,7 @@ fn claude(exe: &Path, dir: &Path, time: Duration) -> Result<Report, Outcome> {
 }
 /// Codex brings a server for programs like editors, which talks through its input and output, one JSON object per line.
 fn codex(exe: &Path, dir: &Path, time: Duration) -> Result<Report, Outcome> {
-    let hello = format!(r#"{{"id":1,"method":"initialize","params":{{"clientInfo":{{"name":"smooth","title":"Smooth","version":"{}"}},"capabilities":null}}}}"#, env!("CARGO_PKG_VERSION"));
+    let hello = format!(r#"{{"id":1,"method":"initialize","params":{{"clientInfo":{{"name":"kenar","title":"Kenar","version":"{}"}},"capabilities":null}}}}"#, env!("CARGO_PKG_VERSION"));
     let mut answer = None;
     let done = talk(exe, &["app-server"], dir, time, Some(&hello), |line| {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { return Next::Listen };

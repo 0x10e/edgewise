@@ -605,18 +605,23 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
-        // Four drops around a point, or four squares; the same in every language.
-        Drawn::Mark | Drawn::Squares => {
+        Drawn::Mark => mark(p, c, r.center(r.h * 0.76, r.h * 0.76)),
+        Drawn::Squares => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
                 let s = r.h * 0.285;
-                let q = rect(r.cx() + if dx < 0.0 { -s - 1.0 } else { 1.0 }, r.cy() + if dy < 0.0 { -s - 1.0 } else { 1.0 }, s, s);
-                let (round, colour) = match d {
-                    Drawn::Squares => (0.0, c.text),
-                    _ => (s * 0.38, if (dx * dy > 0.0) != p.mirrored() { c.accent } else { c.accent.mix(c.text, 0.55) }),
-                };
-                p.fill(q, round, colour);
+                p.fill(rect(r.cx() + if dx < 0.0 { -s - 1.0 } else { 1.0 }, r.cy() + if dy < 0.0 { -s - 1.0 } else { 1.0 }, s, s), 0.0, c.text);
             }
         }
+    }
+}
+/// The mark of the program, as `res/icon.js` draws it: a squircle for a screen, with the bar at its lower edge. It is the same in
+/// every language.
+pub fn mark(p: &Painter, c: &Palette, r: Rect) {
+    let s = r.h;
+    p.fill(r, s * 0.49, c.accent);
+    for (from, to) in [(0.17, 0.36), (0.42, 0.83)] {
+        let x = if p.mirrored() { 1.0 - to } else { from };
+        p.fill(rect(r.x + x * s, r.y + 0.57 * s, (to - from) * s, 0.19 * s), 0.095 * s, c.on_accent);
     }
 }
 
@@ -758,7 +763,7 @@ pub mod tests {
             assert_eq!(sh.pieces(text, 13.0, 400, (0, 3), rtl).len(), 1);
         }
         // A name in Latin letters is marked in a piece of its own.
-        assert!(sh.pieces("هذا Smooth هنا", 13.0, 400, (2, 6), true).len() > 1);
-        assert_eq!(sh.pieces("Smooth", 13.0, 400, (2, 2), false), []);
+        assert!(sh.pieces("هذا Kenar هنا", 13.0, 400, (2, 6), true).len() > 1);
+        assert_eq!(sh.pieces("Kenar", 13.0, 400, (2, 2), false), []);
     }
 }

@@ -1787,7 +1787,7 @@ pub mod tests {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         let song = |title: &str, playing| os::media::Track { title: title.into(), ..track("a", playing) };
         let (a, b) = (song("One", true), song("Two", true));
-        assert!(st.song_news(Some(&a)).is_none(), "it was already playing when Smooth began");
+        assert!(st.song_news(Some(&a)).is_none(), "it was already playing when Kenar began");
         st.track = Some(a.clone());
         assert!(st.song_news(Some(&b)).is_none(), "nobody asked for it");
         st.cfg.home.new_songs = true;

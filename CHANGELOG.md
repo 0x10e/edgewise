@@ -1,13 +1,15 @@
 # Changes
 
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
-those who use Smooth: what they will notice, in plain words.
+those who use Kenar: what they will notice, in plain words.
 
 ## Unreleased
 
 ### 2027-01-01
 
-- Smooth looks more like a part of Windows 11. Islands, panels, tiles and buttons have the corners of a squircle instead of being capsules.
+- Smooth is now Kenar, with a new logo. It keeps its settings in `%LOCALAPPDATA%\Kenar`, and looks for new versions in its own place and no longer
+  in that of Smooth. To take your settings along, write them into a file under *Settings → Privacy* in Smooth and read that file in Kenar.
+- It looks more like a part of Windows 11. Islands, panels, tiles and buttons have the corners of a squircle instead of being capsules.
 - The glass has the neutral greys of Windows, a thin even border and a softer shadow, and lets less of the colours behind it through.
 - Sliders are a thin line with a round thumb, as in Windows.
 - Quieter from the start: the accent colour is that of Windows, movements do not bounce, icons do not grow under the pointer, and the player
