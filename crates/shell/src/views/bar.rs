@@ -944,8 +944,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.add(if down { 30.0 } else { 74.0 }, |ui, r| {
                 let r = if down { r.inset(5.0, 0.0) } else { r.inset(0.0, 5.0) };
                 match st.desktops.get(&ctx.monitor) {
-                    Some(b) => ui.p.image(b, r, r.h / 2.0, 1.0),
-                    None => ui.p.fill(r, r.h / 2.0, c.track),
+                    Some(b) => ui.p.image(b, r, r.h * 0.48, 1.0),
+                    None => ui.p.fill(r, r.h * 0.48, c.track),
                 }
             });
             f.gap(5.0);

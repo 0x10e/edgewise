@@ -1111,18 +1111,18 @@ impl Default for Look {
         Self {
             theme: Theme::Auto,
             glass: Glass::Live,
-            tint: 0.62,
-            shadows: 100.0,
+            tint: 0.8,
+            shadows: 40.0,
             corners: 100.0,
             border: Border::Normal,
-            accent: String::new(),
+            accent: "windows".into(),
             font: String::new(),
             animations: Animations::Windows,
-            style: MotionStyle::Springy,
+            style: MotionStyle::Calm,
             speed: MotionSpeed::Normal,
             saving: Saving::Windows,
             marquee: true,
-            album_colour: true,
+            album_colour: false,
         }
     }
 }
@@ -1147,7 +1147,7 @@ impl Default for Bar {
             distance: 8.0,
             backing: Backing::Off,
             icon_size: 26.0,
-            magnify: true,
+            magnify: false,
             growth: 1.4,
             hop: true,
             round_icons: false,
@@ -1419,9 +1419,10 @@ impl Config {
         if let Some(pins) = &mut self.bar.start_pins {
             pins.repair();
         }
-        self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
-        for part in [&mut self.look.shadows, &mut self.look.corners] {
-            *part = if part.is_finite() { part.clamp(0.0, 100.0).round() } else { 100.0 };
+        self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { Look::default().tint };
+        let usual = Look::default();
+        for (part, usual) in [(&mut self.look.shadows, usual.shadows), (&mut self.look.corners, usual.corners)] {
+            *part = if part.is_finite() { part.clamp(0.0, 100.0).round() } else { usual };
         }
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -1845,7 +1846,7 @@ mod tests {
     #[test]
     fn one_bad_value_costs_one_value() {
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
-        assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", 100.0));
+        assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.8, "Ola", 100.0));
         for must in [Island::Pill, Island::Apps, Island::Status] {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
@@ -1899,7 +1900,8 @@ mod tests {
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
         for (key, part) in [("shadows", (|l| l.shadows) as fn(&Look) -> f32), ("corners", |l| l.corners)] {
             let of = |v: &str| part(&Config::parse(&format!("[look]\n{key} = {v}")).look);
-            assert_eq!(["0", "35.4", "-3", "1000.0", "nan", "\"dark\""].map(of), [0.0, 35.0, 0.0, 100.0, 100.0, 100.0]);
+            let usual = part(&Look::default());
+            assert_eq!(["0", "35.4", "-3", "1000.0", "nan", "\"dark\""].map(of), [0.0, 35.0, 0.0, 100.0, usual, usual]);
         }
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
     }

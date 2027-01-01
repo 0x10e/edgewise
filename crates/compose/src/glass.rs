@@ -4,9 +4,10 @@
 //! compositor, and everything else is an expression of them, so no part can lag behind another.
 use crate::effect::Effect;
 use crate::gfx::Gfx;
+use crate::rim::rim;
 use smooth_motion::{Animated, Spring};
 use smooth_shapes::color::{Color, Palette};
-use smooth_shapes::{rect, Rect};
+use smooth_shapes::{corner, rect, Rect};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -49,7 +50,7 @@ pub struct GlassStyle {
 impl GlassStyle {
     /// `round`: 1 for a shadow of round corners, 0 for one of square ones. `way`: where it falls, `(0, 1)` is down.
     pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, (strength, round): (f32, f32), way: (f32, f32)) -> Result<GlassStyle> {
-        let (reach, corner) = ((34.0 * scale).round(), (22.0 * scale * round).round());
+        let (reach, corner) = ((34.0 * scale).round(), (12.0 * scale * round).round());
         let make = || -> Result<CompositionNineGridBrush> {
             let inset = reach + corner;
             let n = (inset * 2.0) as u32 + 2;
@@ -92,6 +93,7 @@ fn shadow_pixels(n: u32, reach: f32, corner: f32, strength: f32) -> Vec<u8> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shape {
     pub rect: Rect,
+    /// How far the corners reach. See `shapes::corner`.
     pub radius: f32,
 }
 
@@ -105,6 +107,8 @@ pub struct Glass {
     veil: SpriteVisual,
     shadow: SpriteVisual,
     rim: ShapeVisual,
+    /// One in the other, each with a clip: what they have in common is the shape.
+    clips: Vec<ContainerVisual>,
     /// Clipped to the shape; its origin is the overlay's origin.
     pub content: ContainerVisual,
     /// Not clipped; its origin is the overlay's origin too.
@@ -138,18 +142,26 @@ impl Glass {
         let pos2 = expr(&HSTRING::from(POS))?;
         let pos3 = expr(&HSTRING::from("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?;
         let size = expr(h!("Vector2(g.w, g.h)"))?;
-        let radius = expr(h!("Vector2(Min(g.r, Min(g.w, g.h) / 2), Min(g.r, Min(g.w, g.h) / 2))"))?;
-
-        let geo = c.CreateRoundedRectangleGeometry()?;
-        geo.StartAnimation(h!("Offset"), &pos2)?;
-        geo.StartAnimation(h!("Size"), &size)?;
-        geo.StartAnimation(h!("CornerRadius"), &radius)?;
+        const REACH: &str = "Min(g.r, Min(g.w, g.h) / 2)";
 
         let root = c.CreateContainerVisual()?;
         let shadow = c.CreateSpriteVisual()?;
-        let body = c.CreateContainerVisual()?;
-        body.SetSize(Vector2 { X: overlay.0, Y: overlay.1 })?;
-        body.SetClip(&c.CreateGeometricClipWithGeometry(&geo)?)?;
+        let whole = Vector2 { X: overlay.0, Y: overlay.1 };
+        let mut clips: Vec<ContainerVisual> = vec![];
+        for (a, b) in corner::ELLIPSES {
+            let geo = c.CreateRoundedRectangleGeometry()?;
+            geo.StartAnimation(h!("Offset"), &pos2)?;
+            geo.StartAnimation(h!("Size"), &size)?;
+            geo.StartAnimation(h!("CornerRadius"), &expr(&HSTRING::from(format!("Vector2({a} * {REACH}, {b} * {REACH})")))?)?;
+            let v = c.CreateContainerVisual()?;
+            v.SetSize(whole)?;
+            v.SetClip(&c.CreateGeometricClipWithGeometry(&geo)?)?;
+            if let Some(outer) = clips.last() {
+                outer.Children()?.InsertAtTop(&v)?;
+            }
+            clips.push(v);
+        }
+        let (outer, body) = (&clips[0], &clips[clips.len() - 1]);
         let (backdrop, tint, veil) = (c.CreateSpriteVisual()?, c.CreateSpriteVisual()?, c.CreateSpriteVisual()?);
         veil.SetBrush(&c.CreateColorBrushWithColor(windows::UI::Color { A: 1, R: 255, G: 255, B: 255 })?)?;
         veil.SetOpacity(0.0)?;
@@ -162,19 +174,12 @@ impl Glass {
         body.Children()?.InsertAtTop(&content)?;
         let above = c.CreateContainerVisual()?;
 
-        let rim = c.CreateShapeVisual()?;
-        rim.SetSize(Vector2 { X: overlay.0, Y: overlay.1 })?;
-        let line = c.CreateRoundedRectangleGeometry()?;
-        line.StartAnimation(h!("Offset"), &expr(h!("Vector2(g.px - g.w * g.ax + 0.5, g.py - g.h * g.ay + 0.5)"))?)?;
-        line.StartAnimation(h!("Size"), &expr(h!("Vector2(Max(g.w - 1, 0), Max(g.h - 1, 0))"))?)?;
-        line.StartAnimation(h!("CornerRadius"), &expr(h!("Vector2(Max(Min(g.r, Min(g.w, g.h) / 2) - 0.5, 0), Max(Min(g.r, Min(g.w, g.h) / 2) - 0.5, 0))"))?)?;
-        let shape = c.CreateSpriteShapeWithGeometry(&line)?;
-        shape.SetStrokeThickness(1.0)?;
-        rim.Shapes()?.Append(&shape)?;
+        let rim = rim(gfx, expr, REACH)?;
+        rim.SetSize(whole)?;
 
         let kids = root.Children()?;
         kids.InsertAtTop(&shadow)?;
-        kids.InsertAtTop(&body)?;
+        kids.InsertAtTop(outer)?;
         kids.InsertAtTop(&rim)?;
         kids.InsertAtTop(&above)?;
         root.SetIsVisible(false)?;
@@ -187,6 +192,7 @@ impl Glass {
             veil,
             shadow,
             rim,
+            clips,
             content,
             above,
             anchor: Cell::new((0.0, 0.0)),
@@ -222,9 +228,9 @@ impl Glass {
         match &s.backdrop {
             Backdrop::Live => {
                 if let Ok(behind) = c.CreateHostBackdropBrush() {
-                    // Raw blur washes colours out; put some life back.
+                    // Raw blur washes colours out. As much is put back as in the acrylic of Windows.
                     let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
-                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
+                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, 1.25);
                     let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
                     brush.SetSourceParameter(h!("behind"), &behind)?;
                     self.backdrop.SetBrush(&brush)?;
@@ -256,21 +262,14 @@ impl Glass {
             self.backdrop.StartAnimation(h!("Offset"), &expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
             self.backdrop.StartAnimation(h!("Size"), &expr(h!("Vector2(g.w, g.h)"))?)?;
         }
-        let tint = c.CreateLinearGradientBrush()?;
-        tint.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
-        tint.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
-        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
-        self.tint.SetBrush(&tint)?;
+        self.tint.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.tint))?)?;
 
-        let rim = c.CreateLinearGradientBrush()?;
-        rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
-        rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim.0))?)?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.1))?)?;
-        let line = self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?;
-        line.SetStrokeBrush(&rim)?;
-        line.SetStrokeThickness(if p.edge.is_some() { 2.0 } else { 1.0 })?;
+        let rim = c.CreateColorBrushWithColor(ui_color(p.rim))?;
+        for line in self.rim.Shapes()? {
+            let line = line.cast::<CompositionSpriteShape>()?;
+            line.SetStrokeBrush(&rim)?;
+            line.SetStrokeThickness(if p.edge.is_some() { 2.0 } else { 1.0 })?;
+        }
 
         let Some(shadow) = &s.shadow else { return self.shadow.SetBrush(None::<&CompositionBrush>) };
         self.shadow.SetBrush(shadow)?;
@@ -282,7 +281,7 @@ impl Glass {
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {
         let s = Vector2 { X: w, Y: h };
         self.rim.SetSize(s)?;
-        self.content.Parent()?.cast::<Visual>()?.SetSize(s)
+        self.clips.iter().try_for_each(|v| v.SetSize(s))
     }
 
     /// Tie content of size `w`×`h` to the resting point: while the glass grows from its bottom

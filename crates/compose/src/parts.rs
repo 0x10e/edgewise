@@ -5,7 +5,7 @@ use crate::glass::{fade, go, put, single, span, ui_color};
 use crate::painter::TextStyle;
 use smooth_motion::Spring;
 use smooth_shapes::color::Color;
-use smooth_shapes::{rect, Rect};
+use smooth_shapes::{corner, rect, Rect};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -101,7 +101,7 @@ impl Frame {
         }
         let i = self.line / 2.0;
         let a = r.inset(i, i);
-        let q = (radius - i).max(0.0).min(a.w / 2.0).min(a.h / 2.0);
+        let q = (corner::circle(radius, r.w.min(r.h) / 2.0) - i).max(0.0);
         self.geo.SetCornerRadius(v2(q, q))?;
         match on.filter(|_| was.is_some()) {
             Some(k) => self.shape_to(a, k)?,

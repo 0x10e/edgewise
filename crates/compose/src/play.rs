@@ -4,7 +4,7 @@ use crate::glass::{fade, fade_late, go, go_at, scale, single, span, ui_color, Gl
 use crate::{Bitmap, Gfx, Painter};
 use smooth_motion::Spring;
 use smooth_shapes::color::Color;
-use smooth_shapes::Rect;
+use smooth_shapes::{corner, Rect};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -205,7 +205,7 @@ pub fn bloom(gfx: &Gfx, r: Rect, radius: f32, at: (f32, f32), col: Color, time: 
     spot.SetSize(Vector2 { X: r.w, Y: r.h })?;
     let geo = c.CreateRoundedRectangleGeometry()?;
     geo.SetSize(Vector2 { X: r.w, Y: r.h })?;
-    let q = radius.min(r.w / 2.0).min(r.h / 2.0);
+    let q = corner::circle(radius, r.w.min(r.h) / 2.0);
     geo.SetCornerRadius(Vector2 { X: q, Y: q })?;
     spot.SetClip(&c.CreateGeometricClipWithGeometry(&geo)?)?;
     let (x, y) = (at.0 - r.x, at.1 - r.y);

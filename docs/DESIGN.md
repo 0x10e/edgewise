@@ -47,8 +47,14 @@ on its own follows the settings for all, and when none of those connected should
 ## Glass
 
 A `Glass` is a backdrop, a tint, a rim, a shadow and content. All of them are tied by expressions to **five numbers in one property
-set**: x, y, width, height, corner radius. The springs run on those numbers. The parts cannot drift apart while the shape
+set**: x, y, width, height, and how far the corners reach. The springs run on those numbers. The parts cannot drift apart while the shape
 changes, because none of them has a size of its own.
+
+Corners are those of a squircle (`shapes/corner.rs`): they bend in slowly, like `|x|⁴ + |y|⁴ = 1`. What is painted has them as a path. A
+path cannot follow an expression, though, and the glass has to. So the glass is cut by three boxes with elliptic corners, one in the other, and what
+they have in common is that shape, to a quarter of a pixel. Its rim is one corner path of size 1, put in place and scaled four times, with lines in
+between (`compose/rim.rs`). A corner that reaches as far as half the height stays round: switches, badges and dots are capsules and circles.
+Highlights, clicks and window pictures use the circle that comes closest (`corner::circle`).
 
 Three backdrops: *live* (blurred windows behind, from the host backdrop brush), *wallpaper* (a blurred picture painted once, the
 cheapest that still looks like glass) and *solid* (also used when Windows is told to show no transparency). Before version 2004 of

@@ -443,17 +443,12 @@ fn small_tiles(ui: &mut Ui, mut a: Rect) {
     }
 }
 
-/// What a slider is set to, at its end. The filled part may reach into the text, which changes its colour there.
-fn level(ui: &mut Ui, r: Rect, v: f32, text: &str) {
-    if !ui.st.cfg.quick.percent {
-        return;
-    }
-    let (mut rest, c) = (r, ui.c);
-    let full = rest.cut_left(r.h + (r.w - r.h) * v.clamp(0.0, 1.0));
-    for (part, ink) in [(full, c.on_accent), (rest, c.text)] {
-        ui.p.clip(part);
-        ui.right(text, r.inset(14.0, 0.0), 12.5, 600, ink);
-        ui.p.unclip();
+/// What a slider is set to, behind it. Takes the room for it off `r`.
+fn level(ui: &mut Ui, r: &mut Rect, text: &str) {
+    if ui.st.cfg.quick.percent {
+        // As wide for every number, or the slider would change its length under the pointer.
+        let w = ui.p.measure(text, 12.5, 600).max(36.0) + 6.0;
+        ui.right(text, r.cut_right(w), 12.5, 600, ui.c.text);
     }
 }
 
@@ -469,17 +464,17 @@ fn main(ui: &mut Ui, mut a: Rect) {
         area.cut_top(8.0);
     }
     if let Some(s) = brightness(st, ui.ctx) {
-        let r = a.cut_top(38.0);
+        let mut r = a.cut_top(38.0);
+        level(ui, &mut r, &percent(s.level));
         ui.slider(r, s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
-        level(ui, r, s.level, &percent(s.level));
         a.cut_top(10.0);
     }
     let mut volume = a.cut_top(38.0);
     let button = volume.cut_right(38.0);
     volume.cut_right(6.0);
     let loud = if st.sound.muted { 0.0 } else { st.sound.volume };
+    level(ui, &mut volume, &if st.sound.muted { tr("Muted").to_string() } else { percent(loud) });
     ui.slider(volume, loud, Some(volume_glyph(st)), tr("Volume"), Slide::Volume).alt = Act::Open(What::Quick(Quick::Sound));
-    level(ui, volume, loud, &if st.sound.muted { tr("Muted").to_string() } else { percent(loud) });
     a.cut_top(10.0);
 
     let label = tr("Volume mixer");

@@ -386,7 +386,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             Kind::Normal => (self.c.track, self.c.text),
             Kind::Quiet => (Color::BLACK.alpha(0.0), self.c.dim),
         };
-        let q = (r.h / 2.0).min(14.0);
+        let q = (r.h * 0.4).min(14.0);
         if kind == Kind::Normal {
             self.plate(r, q, bg);
         } else {
@@ -420,17 +420,21 @@ impl<'a, 'p> Ui<'a, 'p> {
         let x = if on { t.right() - 12.0 } else { t.x + 12.0 };
         self.p.circle(x, t.cy(), 8.5, if on { self.c.on_accent } else { self.c.dim });
     }
-    /// A thick slider with an icon inside.
-    pub fn slider(&mut self, r: Rect, value: f32, glyph: Option<char>, label: &str, slide: Slide) -> &mut Spot {
+    /// A thin line with a round thumb, and an icon before it.
+    pub fn slider(&mut self, mut r: Rect, value: f32, glyph: Option<char>, label: &str, slide: Slide) -> &mut Spot {
         let v = value.clamp(0.0, 1.0);
-        let q = r.h / 2.0;
-        self.plate(r, q, self.c.track);
-        let fill = rect(r.x, r.y, (r.h + (r.w - r.h) * v).max(r.h), r.h);
-        self.p.fill(fill, q, self.c.accent);
         if let Some(gl) = glyph {
-            self.p.icon(gl, rect(r.x, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.on_accent);
+            self.p.icon(gl, r.cut_left(r.h), (r.h * 0.44).min(17.0), self.c.text);
         }
-        let s = self.spot(r, label, q, Act::Slide(slide));
+        // The thumb stays inside, so the line begins and ends half a height from the sides.
+        let line = rect(r.x + r.h / 2.0, r.cy() - 2.0, r.w - r.h, 4.0);
+        let x = line.x + line.w * v;
+        self.plate(line, 2.0, self.c.track);
+        self.p.fill(rect(line.x, line.y, x - line.x, line.h), 2.0, self.c.accent);
+        self.p.circle(x, r.cy(), 10.0, if self.c.dark { self.c.solid.mix(self.c.text, 0.18) } else { self.c.solid.mix(Color::WHITE, 0.9) });
+        self.p.ring(x, r.cy(), 9.5, 1.0, 1.0, self.c.line, self.c.line);
+        self.p.circle(x, r.cy(), 6.0, self.c.accent);
+        let s = self.spot(r, label, 0.0, Act::Slide(slide));
         s.role = Role::Slider;
         s.glow = None;
         s.value = v;
@@ -459,7 +463,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     pub fn field(&mut self, r: Rect, f: Field, placeholder: &str, glyph: Option<char>, size: f32) {
         let on = self.st.field == Some(f);
-        let q = (r.h / 2.0).min(14.0);
+        let q = (r.h * 0.4).min(14.0);
         self.plate(r, q, if on { self.c.raised } else { self.c.well });
         if on && self.c.edge.is_some() {
             self.chosen(r, q, 0.0);

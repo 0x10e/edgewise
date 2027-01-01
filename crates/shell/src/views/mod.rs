@@ -233,10 +233,11 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
     t.starts_with('#').then(|| smooth_core::color::Color::parse(t)).flatten()
 }
 
-/// Corner radius of glass of that size.
+/// How far the corners of glass of that size reach. See `shapes::corner`.
 pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
     let round = match what {
-        What::Island(_) => (w.min(h) / 2.0).min(24.0),
+        // With all of the half it would be a capsule.
+        What::Island(_) => (w.min(h) * 0.48).min(24.0),
         What::Menu(_) | What::Widget(smooth_core::config::Island::Tray) => 18.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,

@@ -156,12 +156,12 @@ pub struct Palette {
     pub line: Color,
     pub accent: Color,
     pub on_accent: Color,
-    /// Glass tint, top and bottom.
-    pub tint: (Color, Color),
+    /// Glass tint.
+    pub tint: Color,
     /// The opaque fallback when Windows' transparency effects are off.
     pub solid: Color,
-    /// The border of the glass, top and bottom.
-    pub rim: (Color, Color),
+    /// The border of the glass.
+    pub rim: Color,
     /// Set in a contrast theme: shapes get this outline, because a faint fill does not show them there.
     pub edge: Option<Color>,
     pub good: Color,
@@ -171,17 +171,16 @@ pub struct Palette {
 
 impl Palette {
     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
-        let (h, _, _) = accent.hsl();
         let strength = strength.clamp(0.3, 0.95);
         let on_accent = if accent.contrast(rgb(0x101014)) >= accent.contrast(Color::WHITE) { rgb(0x101014) } else { Color::WHITE };
         if dark {
-            let base = Color::from_hsl(h, 0.16, 0.075);
-            let deep = Color::from_hsl(h, 0.20, 0.055);
+            // The greys of Windows 11, which take no colour from the accent.
+            let base = rgb(0x202020);
             Self {
                 dark,
-                text: rgb(0xf6f6f8),
-                dim: Color::WHITE.alpha(0.66),
-                faint: Color::WHITE.alpha(0.48),
+                text: Color::WHITE,
+                dim: Color::WHITE.alpha(0.77),
+                faint: Color::WHITE.alpha(0.53),
                 card: Color::WHITE.alpha(0.065),
                 track: Color::WHITE.alpha(0.12),
                 well: Color::WHITE.alpha(0.065),
@@ -190,9 +189,9 @@ impl Palette {
                 line: Color::WHITE.alpha(0.09),
                 accent,
                 on_accent,
-                tint: (base.alpha(strength), deep.alpha((strength + 0.08).min(0.97))),
-                solid: Color::from_hsl(h, 0.10, 0.09),
-                rim: (Color::WHITE.alpha(0.16), Color::WHITE.alpha(0.048)),
+                tint: base.alpha(strength),
+                solid: base,
+                rim: Color::WHITE.alpha(0.09),
                 edge: None,
                 good: rgb(0x4ade80),
                 warn: rgb(0xfbbf24),
@@ -201,7 +200,7 @@ impl Palette {
         } else {
             // White glass needs more body than black, or a dark wallpaper makes it look dirty.
             let strength = 1.0 - (1.0 - strength) * 0.62;
-            let base = Color::from_hsl(h, 0.30, 0.97);
+            let base = rgb(0xf3f3f3);
             let mut accent = accent;
             while accent.contrast(Color::WHITE) < 4.5 {
                 accent = accent.mix(Color::BLACK, 0.06);
@@ -211,7 +210,7 @@ impl Palette {
                 text: rgb(0x16161a),
                 dim: Color::BLACK.alpha(0.68),
                 faint: Color::BLACK.alpha(0.56),
-                card: Color::WHITE.alpha(0.46),
+                card: Color::WHITE.alpha(0.7),
                 track: Color::BLACK.alpha(0.08),
                 well: Color::BLACK.alpha(0.055),
                 raised: Color::WHITE.alpha(0.88),
@@ -219,9 +218,9 @@ impl Palette {
                 line: Color::BLACK.alpha(0.08),
                 accent,
                 on_accent: Color::WHITE,
-                tint: (base.alpha(strength), base.mix(Color::from_hsl(h, 0.35, 0.9), 0.6).alpha((strength + 0.06).min(0.97))),
-                solid: Color::from_hsl(h, 0.16, 0.95),
-                rim: (Color::WHITE.alpha(0.7), Color::WHITE.alpha(0.21)),
+                tint: base.alpha(strength),
+                solid: base,
+                rim: Color::BLACK.alpha(0.09),
                 edge: None,
                 good: rgb(0x16a34a),
                 warn: rgb(0xb45309),
@@ -247,9 +246,9 @@ impl Palette {
             line: c.text,
             accent,
             on_accent,
-            tint: (c.window, c.window),
+            tint: c.window,
             solid: c.window,
-            rim: (c.text, c.text),
+            rim: c.text,
             edge: Some(c.text),
             good: c.text,
             warn,
@@ -330,7 +329,7 @@ mod tests {
                 assert!(ink.contrast(p.solid) >= 4.5, "{t:x?}: {}", ink.contrast(p.solid));
             }
             assert!(p.text.contrast(p.track) >= 4.5 && p.on_accent.contrast(p.accent) >= 4.5, "{t:x?}");
-            assert!([p.tint.0, p.tint.1, p.rim.0, p.rim.1, p.card, p.track].iter().all(|c| c.a == 1.0), "nothing shines through");
+            assert!([p.tint, p.rim, p.card, p.track].iter().all(|c| c.a == 1.0), "nothing shines through");
         }
         // One made by hand, with a highlight and links nobody could see.
         let p = Palette::contrast(theme([0x000000, 0xffffff, 0x101010, 0x202020, 0x000033]));

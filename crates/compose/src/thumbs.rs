@@ -1,5 +1,5 @@
 //! Live pictures of other windows, drawn by the window manager on top of everything else in ours.
-use smooth_shapes::{rect, Rect};
+use smooth_shapes::{corner, rect, Rect};
 use std::ffi::c_void;
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -263,6 +263,7 @@ fn place(t: &Tree, v: &IUnknown, at: Rect, radius: f32) -> Result<IDCompositionV
     unsafe {
         let v: IDCompositionVisual2 = v.cast()?;
         let clip = t.dev.CreateRectangleClip()?;
+        let radius = corner::circle(radius, at.w.min(at.h) / 2.0);
         clip.SetLeft2(0.0)?;
         clip.SetTop2(0.0)?;
         clip.SetRight2(at.w)?;

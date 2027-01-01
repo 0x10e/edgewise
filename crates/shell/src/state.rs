@@ -1004,7 +1004,7 @@ impl State {
             Border::Clear => Color::BLACK.alpha(0.30),
             Border::Off => Color::WHITE.alpha(0.0),
         };
-        self.pal.rim = (line, line.alpha(line.a * 0.6));
+        self.pal.rim = line;
     }
     pub fn today(&self) -> Date {
         Date::of(self.now)
