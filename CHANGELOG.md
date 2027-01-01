@@ -3,6 +3,18 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Edgewise: what they will notice, in plain words.
 
+## 0.10.0
+
+### New
+
+- Files has what was still missing from the File Explorer: *Compact view*, *More...* under *Sort* and *Group by* for other columns, and *Redo*.
+
+### Better
+
+- Files follows more of what is set for the File Explorer: the full path in the title and on the tabs, compact rows, and the status bar.
+- Tabs, address and buttons are where the File Explorer has them, to the pixel. The address begins with the PC, and the buttons of the window are dim while you
+  work in another one.
+
 ## 0.9.0
 
 ### New

@@ -38,7 +38,7 @@ use windows::UI::Composition::ContainerVisual;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 
 /// Heights: the tabs, the row with the address, the one with the commands, each with the line below it.
-const STRIP: f32 = 39.0;
+const STRIP: f32 = 40.0;
 const ROW: f32 = 48.0;
 const TOP: f32 = STRIP + ROW + 1.0 + 46.0 + 1.0;
 /// One of the three buttons at the end.
@@ -126,7 +126,9 @@ enum Do {
     Boxes,
     Endings,
     Secret,
+    Compact,
     Undo,
+    Redo,
     Pin,
     Path,
     All,
@@ -184,6 +186,9 @@ pub struct Frame {
     /// What is left of a turn of the wheel that is not a whole notch yet.
     turned: Cell<i32>,
     stage: Option<Stage>,
+    /// Whether it is the window people work in.
+    active: Cell<bool>,
+    paths: Cell<bool>,
     /// The tab that can be seen.
     front: Cell<usize>,
     /// What the open tab can do besides, with its sign and its name.
@@ -260,6 +265,8 @@ impl Frame {
                 glide: Glide::default(),
                 turned: Cell::new(0),
                 stage,
+                active: Cell::new(false),
+                paths: Cell::new(whole_paths()),
                 front: Cell::new(0),
                 offers: Default::default(),
                 closed: Default::default(),
@@ -416,7 +423,8 @@ impl Frame {
     }
     fn named(&self) {
         let Some(t) = self.tab() else { return };
-        let title = format!("{} - {}", t.name.borrow(), self.words.frame(50003, "File Explorer"));
+        let path = t.b.place().filter(|_| self.paths.get()).map(|i| name(&i, SIGDN_DESKTOPABSOLUTEEDITING));
+        let title = format!("{} - {}", path.as_ref().unwrap_or(&t.name.borrow()), self.words.frame(50003, "File Explorer"));
         let _ = unsafe { SetWindowTextW(self.h, &HSTRING::from(title)) };
     }
     /// What can be seen there stays in sight until `change` or `let_go`, whatever happens below it.
@@ -620,7 +628,7 @@ impl Frame {
                 touch(p, r, h, 5.2);
                 spots.push((r, h));
             }
-            p.icon(g, r, 12.5, if on { l.text } else { l.faint });
+            p.icon(g, r, 12.0, if on { l.text } else { l.faint });
         }
         let search = rect((w - 288.0).max(460.0), y + 2.0, 277.0f32.min(w - 471.0).max(40.0), 32.0);
         let address = rect(201.0, y + 2.0, search.x - 8.0 - 201.0, 32.0);
@@ -647,7 +655,7 @@ impl Frame {
             self.draw_way(p, address, &way, spots, &l);
         }
         if typed != Some(Typed::Search) {
-            let s = rect(search.x + 11.0, search.y, search.w - 42.0, search.h);
+            let s = rect(search.x + 11.0, search.y - 1.0, search.w - 42.0, search.h);
             match t.as_ref().and_then(|t| t.b.asked()) {
                 Some(text) => p.text(&text, s, style(14.0, l.text, Align::Left)),
                 None => {
@@ -662,7 +670,7 @@ impl Frame {
         p.fill(rect(0.0, y, w, TOP - y), 0.0, l.ground);
         p.fill(rect(0.0, y, w, 1.0), 0.0, l.line);
         p.fill(rect(0.0, TOP - 1.0, w, 1.0), 0.0, l.line);
-        self.draw_commands(p, rect(0.0, y + 1.0, w, 46.0), t.as_deref(), spots, &l);
+        self.draw_commands(p, rect(0.0, y + 2.0, w, 46.0), t.as_deref(), spots, &l);
     }
     fn draw_tabs(&self, p: &mut Painter, w: f32, spots: &mut Vec<(Rect, Hit)>, l: &Look) {
         let hot = self.hot.get();
@@ -678,7 +686,7 @@ impl Frame {
             if !lanes.iter().any(|a| a.0 == t.id) {
                 lanes.push((t.id, x, each));
             }
-            let r = rect(x, 7.0, each, STRIP - 7.0);
+            let r = rect(x, 8.0, each, STRIP - 8.0);
             let open = i == self.at.get();
             if open {
                 p.clip(r);
@@ -703,10 +711,10 @@ impl Frame {
                 }
             }
             spots.push((r, Hit::Tab(i)));
-            let mut q = rect(r.x + 9.0, r.y, r.w - 12.0, r.h - 1.0);
+            let mut q = rect(r.x + 8.0, r.y, r.w - 11.0, r.h + 1.0);
             if let Some(b) = &*t.icon.borrow() {
                 p.image_fit(b, q.cut_left(16.0).center(16.0, 16.0), 1.0);
-                q.cut_left(9.0);
+                q.cut_left(10.0);
             }
             if open || each > 110.0 {
                 let c = q.cut_right(32.0);
@@ -715,7 +723,8 @@ impl Frame {
                 p.icon('\u{e711}', rect(c.x - 1.0, c.y - 1.0, c.w, c.h), 11.5, l.text);
                 spots.push((c, Hit::CloseTab(i)));
             }
-            p.text(&t.name.borrow(), q, TextStyle { weight: if open { 600 } else { 400 }, ..style(12.0, l.text, Align::Left) });
+            let path = t.b.place().filter(|_| self.paths.get()).map(|i| name(&i, SIGDN_DESKTOPABSOLUTEEDITING));
+            p.text(path.as_ref().unwrap_or(&t.name.borrow()), q, TextStyle { weight: if open { 600 } else { 400 }, ..style(12.0, l.text, Align::Left) });
         }
         let end = tabs.last().and_then(|t| lanes.iter().find(|a| a.0 == t.id)).map_or(8.0, |a| a.1 + a.2);
         let places = tabs.iter().enumerate().map(|(i, t)| (t.id, 8.0 + each * i as f32, each));
@@ -723,7 +732,7 @@ impl Frame {
             self.eases.set(true);
             self.beat.keep(self.h, MOVES, Duration::from_millis(60));
         }
-        let plus = rect(end + 6.0, 9.0, 32.0, 26.0);
+        let plus = rect(end + 6.0, 11.0, 32.0, 26.0);
         self.light(p, plus, 5.2, Hit::NewTab, l.hover);
         p.icon('\u{e710}', rect(plus.x + 1.0, plus.y, plus.w, plus.h), 13.0, l.text);
         spots.push((plus, Hit::NewTab));
@@ -732,40 +741,52 @@ impl Frame {
             let r = rect(w - CAPTION * (3 - i) as f32, 0.0, CAPTION, 29.0);
             let on = hot == Some(h);
             self.light(p, r, 0.0, h, if h == Hit::Close { rgb(0xc42b1c) } else { l.hover });
-            p.icon(g, r, 10.0, if on && h == Hit::Close { Color::WHITE } else { l.text });
+            p.icon(
+                g,
+                r,
+                10.0,
+                if on && h == Hit::Close {
+                    Color::WHITE
+                } else if on || self.active.get() {
+                    l.text
+                } else {
+                    l.faint
+                },
+            );
             spots.push((r, h));
         }
     }
     fn draw_way(&self, p: &mut Painter, r: Rect, way: &[IShellItem], spots: &mut Vec<(Rect, Hit)>, l: &Look) {
         let names: Vec<String> = way.iter().map(|i| name(i, SIGDN_NORMALDISPLAY)).collect();
-        let wide: Vec<f32> = names.iter().map(|n| p.measure(n, 14.0, 400).ceil() + 16.0 + 26.0).collect();
+        let wide: Vec<f32> = names.iter().map(|n| p.measure(n, 14.0, 400).ceil() + 16.0 + 25.0).collect();
         // The end of the way counts the most; what has no room waits behind the dots.
         let room = r.w - 80.0;
+        let room = if wide.iter().sum::<f32>() > room { room - 32.0 } else { room };
         let (mut from, mut sum) = (way.len(), 0.0);
         while from > 0 && (from == way.len() || sum + wide[from - 1] <= room) {
             from -= 1;
             sum += wide[from];
         }
-        let mut q = rect(r.x + 7.0, r.y + 3.0, r.w - 14.0, r.h - 6.0);
+        let mut q = rect(r.x + 7.0, r.y + 2.0, r.w - 14.0, r.h - 6.0);
         let first = q.cut_left(28.0);
-        p.icon(way.first().map_or('\u{e8b7}', |f| glyph(if from > 0 { &way[from] } else { f })), first, 15.0, l.text);
+        p.icon(way.first().map_or('\u{e8b7}', glyph), first, 15.0, l.text);
         let chevron = |p: &Painter, q: &mut Rect, h: Hit, spots: &mut Vec<(Rect, Hit)>| {
-            let c = q.cut_left(26.0);
+            let c = q.cut_left(25.0);
             self.light(p, c, 5.2, h, l.hover);
-            p.icon(if self.down.get() == Some(h) { '\u{e70d}' } else { '\u{e76c}' }, c, 9.0, l.text);
+            p.icon(if self.down.get() == Some(h) { '\u{e70d}' } else { '\u{e76c}' }, c, 10.0, l.text);
             spots.push((c, h));
         };
+        let c = q.cut_left(30.0);
+        p.icon('\u{e76c}', rect(c.x + 1.0, c.y, c.w, c.h), 10.0, l.text);
         if from > 0 {
             let d = q.cut_left(28.0);
             self.light(p, d, 5.2, Hit::Hidden, l.hover);
             p.icon('\u{e712}', d, 14.0, l.text);
             spots.push((d, Hit::Hidden));
-        } else {
-            let c = q.cut_left(30.0);
-            p.icon('\u{e76c}', rect(c.x + 1.0, c.y, c.w, c.h), 9.0, l.text);
+            q.cut_left(3.0);
         }
         for i in from..way.len() {
-            let c = q.cut_left((wide[i] - 26.0).min(q.w - 26.0).max(0.0));
+            let c = q.cut_left((wide[i] - 25.0).min(q.w - 25.0).max(0.0));
             self.light(p, c, 5.2, Hit::Crumb(i), l.hover);
             p.text(&names[i], c.inset(8.0, 0.0), style(14.0, l.text, Align::Left));
             spots.push((c, Hit::Crumb(i)));
@@ -776,8 +797,8 @@ impl Frame {
         let can = self.can(t);
         let mut x = 7.0;
         let button = |p: &mut Painter, x: &mut f32, s: Sign, text: &str, more: bool, on: bool, h: Hit, spots: &mut Vec<(Rect, Hit)>| {
-            let tw = if text.is_empty() { 0.0 } else { p.measure(text, 12.0, 400).ceil() + 9.0 };
-            let b = rect(*x, r.cy() - 18.0, if text.is_empty() { 40.0 } else { 26.0 + tw + if more { 24.0 } else { 10.0 } }, 36.0);
+            let tw = if text.is_empty() { 0.0 } else { p.measure(text, 12.0, 400).ceil() + 8.0 };
+            let b = rect(*x, r.cy() - 18.0, if text.is_empty() { 40.0 } else { 26.0 + tw + if more { 25.0 } else { 11.0 } }, 36.0);
             if on {
                 self.light(p, b, 5.2, h, if self.down.get() == Some(h) { l.press } else { l.hover });
                 spots.push((b, h));
@@ -789,16 +810,16 @@ impl Frame {
                 p.text(text, rect(b.x + 35.0, b.y, tw, b.h), style(12.0, c, Align::Left));
             }
             if more {
-                p.icon('\u{e70d}', rect(b.right() - 20.0, b.y, 12.0, b.h), 8.0, c);
+                p.icon('\u{e70d}', rect(b.right() - 21.0, b.y, 12.0, b.h), 8.0, c);
             }
             *x = b.right() + 8.0;
         };
-        let bar = |p: &mut Painter, x: &mut f32| {
-            p.fill(rect(*x - 2.0, r.y + 7.0, 1.0, r.h - 14.0), 0.0, l.line.alpha(0.6));
-            *x += 6.0;
+        let bar = |p: &mut Painter, x: &mut f32, then: f32| {
+            p.fill(rect(*x - 3.0, r.y + 7.0, 1.0, r.h - 14.0), 0.0, l.line.alpha(0.6));
+            *x += then;
         };
         button(p, &mut x, Sign::New, &self.words.frame(50195, "New"), true, can.make, Hit::New, spots);
-        bar(p, &mut x);
+        bar(p, &mut x, 4.0);
         for (s, h, on) in [
             (Sign::Cut, Hit::Cut, can.take),
             (Sign::Copy, Hit::Copy, can.copy),
@@ -809,7 +830,7 @@ impl Frame {
         ] {
             button(p, &mut x, s, "", false, on, h, spots);
         }
-        bar(p, &mut x);
+        bar(p, &mut x, 5.0);
         let at_home = t.and_then(|t| t.b.place()).is_some_and(|i| home(&i)) || t.is_some_and(|t| t.b.asked().is_some());
         let lines = if !at_home && t.and_then(|t| t.b.mode()).is_some_and(|m| m.0 == FVM_DETAILS) { Sign::Lines } else { Sign::View };
         // What does not fit any more is in the menu with the dots.
@@ -826,7 +847,7 @@ impl Frame {
                 button(p, &mut x, Sign::Glyph(*g), text, false, true, Hit::Offer(i), spots);
             }
         }
-        bar(p, &mut x);
+        bar(p, &mut x, 5.0);
         let m = rect(x - 3.0, r.cy() - 18.0, 40.0, 36.0);
         self.light(p, m, 5.2, Hit::More, l.hover);
         p.icon('\u{e712}', m, 19.0, l.text);
@@ -1086,11 +1107,19 @@ impl Frame {
                 let group = b.grouped();
                 let columns = b.columns();
                 let mut all: Vec<_> = columns.iter().map(|c| Item::new(Icon::None, &c.name, Do::SortBy(c.key)).dot(c.key == by)).collect();
+                // Where the other columns are chosen. Windows has it among those to group by.
+                let menu = b.menu(false).map(Rc::new);
+                let other = || {
+                    let m = menu.as_ref().ok()?;
+                    m.inside(m.find("groupby")?.sub).into_iter().find(|e| e.verb == "viewcolsettings").map(|e| Item::new(Icon::None, e.text, Do::Run(m.clone(), e.id)))
+                };
+                all.extend(other());
                 all.push(Item::line());
                 all.push(Item::new(Icon::None, w.shell(37468, "Ascending"), Do::Upwards(true)).dot(up));
                 all.push(Item::new(Icon::None, w.shell(37470, "Descending"), Do::Upwards(false)).dot(!up));
                 all.push(Item::line());
                 let mut groups: Vec<_> = columns.iter().map(|c| Item::new(Icon::None, &c.name, Do::GroupBy(Some(c.key))).dot(group.is_some_and(|g| g.0 == c.key))).collect();
+                groups.extend(other());
                 groups.push(Item::new(Icon::None, w.shell(9808, "(None)"), Do::GroupBy(None)).dot(group.is_none()));
                 groups.push(Item::line());
                 groups.push(Item::new(Icon::None, w.shell(37468, "Ascending"), Do::GroupUpwards(true)).dot(group.is_some_and(|g| g.1)).usable(group.is_some()));
@@ -1129,6 +1158,7 @@ impl Frame {
                     w.frame(49937, "Show"),
                     vec![
                         Item::new(Icon::None, w.frame(50194, "Navigation pane"), Do::Tree).tick(self.ways.tree.get()),
+                        Item::new(Icon::None, w.more(51808).unwrap_or_else(|| "Compact view".into()), Do::Compact).tick(crate::place::compact()),
                         Item::new(Icon::None, w.shell(37588, "Item check boxes"), Do::Boxes).tick(s.0),
                         Item::new(Icon::None, w.shell(37570, "File name extensions"), Do::Endings).tick(s.1),
                         Item::new(Icon::None, w.shell(37572, "Hidden items"), Do::Secret).tick(s.2),
@@ -1159,6 +1189,7 @@ impl Frame {
                 }
                 all.extend([
                     Item::new(g('\u{e7a7}'), bare(&w.frame(50229, "Undo")), Do::Undo).keys("Ctrl+Z"),
+                    Item::new(g('\u{e7a6}'), bare(&w.frame(50230, "Redo")), Do::Redo).keys("Ctrl+Y"),
                     Item::line(),
                     Item::new(g('\u{e718}'), w.shell(51601, "Pin to Quick access"), Do::Pin).usable(b.selected_folder().is_some() || !some),
                     Item::new(g('\u{e62f}'), w.shell(30329, "Copy path"), Do::Path).keys("Ctrl+Shift+C").usable(some),
@@ -1289,7 +1320,14 @@ impl Frame {
                 toggle(&d);
                 b.refresh();
             }
+            Do::Compact => {
+                crate::place::set_compact(!crate::place::compact());
+                for t in self.tabs.borrow().clone() {
+                    t.b.again();
+                }
+            }
             Do::Undo => b.undo(),
+            Do::Redo => b.redo(),
             Do::Pin => {
                 if b.count(true) > 0 {
                     b.verb(s!("pintohome"));
@@ -1693,6 +1731,7 @@ impl Frame {
                     return Some(LRESULT(1));
                 }
                 WM_ACTIVATE => {
+                    self.active.set(w.0 & 0xffff != 0);
                     if w.0 & 0xffff == 0 {
                         self.hush();
                         if GetCapture() == self.h {
@@ -1700,9 +1739,8 @@ impl Frame {
                             let _ = ReleaseCapture();
                             let _ = PostMessageW(Some(self.h), WM_NULL, WPARAM(0), LPARAM(0));
                         }
-                    } else {
-                        self.paint();
                     }
+                    self.paint();
                 }
                 WM_SETFOCUS => {
                     if let Some(t) = self.tab() {
@@ -1755,6 +1793,10 @@ impl Frame {
                     let _ = SetWindowPos(self.h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
                 }
                 WM_SETTINGCHANGE => {
+                    if self.paths.replace(whole_paths()) != self.paths.get() {
+                        self.named();
+                        self.paint();
+                    }
                     let l = Look::now();
                     if self.look.replace(l) != l {
                         crate::follow_theme(l.dark);
@@ -1974,6 +2016,10 @@ pub fn start() -> Result<IShellItem> {
         Some(3) => unsafe { SHGetKnownFolderItem(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None) },
         _ => item(HOME).or_else(|_| item(THIS_PC)),
     }
+}
+/// Whether the title says where a folder is, and not only what it is called.
+fn whole_paths() -> bool {
+    util::reg_u32(windows::Win32::System::Registry::HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\CabinetState", "FullPath") == Some(1)
 }
 /// What the File Explorer shows everywhere: boxes to tick, the endings of names, and hidden files.
 fn shown() -> (bool, bool, bool) {

@@ -122,7 +122,7 @@ impl IExplorerPaneVisibility_Impl for Site_Impl {
             p if p == EP_NavPane => self.ways.tree.get(),
             p if p == EP_PreviewPane => self.ways.preview.get(),
             p if p == EP_DetailsPane => self.ways.details.get(),
-            p => p == EP_StatusBar,
+            p => p == EP_StatusBar && util::reg_u32(HKEY_CURRENT_USER, crate::place::ADVANCED, "ShowStatusBar") != Some(0),
         };
         Ok((if on { EPS_DEFAULT_ON } else { EPS_DEFAULT_OFF }.0 | EPS_FORCE.0) as u32)
     }
@@ -618,7 +618,7 @@ impl Browser {
     }
     /// Open the tree down to where it is, for those who have that switched on in Windows. What is clicked there stays where it is.
     fn unfold(&self, way: &[IShellItem]) {
-        if util::reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "NavPaneExpandToCurrentFolder") == Some(1) {
+        if util::reg_u32(HKEY_CURRENT_USER, crate::place::ADVANCED, "NavPaneExpandToCurrentFolder") == Some(1) {
             self.open_tree(way);
         }
     }
@@ -829,8 +829,14 @@ impl Browser {
     }
     /// Take back the last thing that was done to files. The view has no name for this command.
     pub fn undo(&self) {
+        self.command(28699);
+    }
+    pub fn redo(&self) {
+        self.command(28704);
+    }
+    fn command(&self, id: usize) {
         if let Ok(h) = self.view().and_then(|v| v.cast::<IShellView>()).and_then(|v| unsafe { v.GetWindow() }) {
-            unsafe { SendMessageW(h, WM_COMMAND, Some(WPARAM(28699)), None) };
+            unsafe { SendMessageW(h, WM_COMMAND, Some(WPARAM(id)), None) };
         }
     }
     pub fn refresh(&self) {

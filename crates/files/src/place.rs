@@ -16,6 +16,18 @@ pub fn set_flag(name: &str, on: bool) {
     let _ = util::reg_set_u32(HKEY_CURRENT_USER, KEY, name, on as u32);
 }
 
+/// What is set in the options of the File Explorer.
+pub const ADVANCED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+
+/// Whether the rows are close together. It holds for all windows, those of the File Explorer as well, so they all hear of it.
+pub fn compact() -> bool {
+    util::reg_u32(HKEY_CURRENT_USER, ADVANCED, "UseCompactMode") == Some(1)
+}
+pub fn set_compact(on: bool) {
+    let _ = util::reg_set_u32(HKEY_CURRENT_USER, ADVANCED, "UseCompactMode", on as u32);
+    let _ = unsafe { SendNotifyMessageW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w!("ShellState").0 as isize)) };
+}
+
 pub fn number(name: &str, or: u32) -> u32 {
     util::reg_u32(HKEY_CURRENT_USER, KEY, name).unwrap_or(or)
 }
