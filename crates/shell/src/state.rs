@@ -4,7 +4,7 @@ use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::calendars::{self, Day};
 use smooth_core::color::{Color, Contrast, Palette};
-use smooth_core::config::{Agents, Animations, AppsOn, AtRest, Border, Calendar, Config, Corner, DateShows, Hide, Island, Previews, Profile, Saving, Several, Tool, TrayDrop};
+use smooth_core::config::{Agents, Animations, AppsOn, AtRest, Border, Calendar, Config, Corner, DateShows, Edge, Hide, Island, Previews, Profile, Saving, Several, Tool, TrayDrop};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -200,6 +200,8 @@ pub enum Slide {
     Growth,
     Recent,
     Distance,
+    Gap,
+    Hue,
     Size,
 }
 
@@ -802,6 +804,8 @@ pub struct Display {
     /// Stays the same when the computer or the screen starts again.
     pub key: String,
     pub name: String,
+    /// The edges where another one goes on, so the pointer does not stop there.
+    pub shared: Vec<Edge>,
 }
 impl Display {
     /// Two of the same make get a number, from left to right.
@@ -820,9 +824,26 @@ impl Display {
                 // Some virtual screens share one path. Their names in Windows are different.
                 key: path(m).filter(|p| all.iter().filter(|o| path(o) == Some(*p)).count() == 1).unwrap_or(&m.name).clone(),
                 name: if same().count() > 1 { format!("{label} ({})", before + 1) } else { label },
+                shared: Self::shared(m, all),
             }
         };
         all.iter().map(display).collect()
+    }
+    fn shared(m: &os::util::Monitor, all: &[os::util::Monitor]) -> Vec<Edge> {
+        let (right, bottom) = (m.x + m.w, m.y + m.h);
+        let touches = |e: Edge| {
+            all.iter().any(|o| {
+                let beside = o.y < bottom && o.y + o.h > m.y;
+                let above = o.x < right && o.x + o.w > m.x;
+                match e {
+                    Edge::Left => o.x + o.w == m.x && beside,
+                    Edge::Right => o.x == right && beside,
+                    Edge::Top => o.y + o.h == m.y && above,
+                    Edge::Bottom => o.y == bottom && above,
+                }
+            })
+        };
+        [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right].into_iter().filter(|e| touches(*e)).collect()
     }
 }
 
@@ -842,7 +863,7 @@ impl State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
         State {
-            pal: Palette::new(true, accent, cfg.look.tint),
+            pal: Palette::new(true, cfg.look.coat, accent, cfg.look.tint),
             cfg,
             look,
             rtl: false,
@@ -997,12 +1018,13 @@ impl State {
             return;
         }
         let look = &self.cfg.look;
-        self.pal = Palette::new(dark, accent, look.tint);
+        self.pal = Palette::new(dark, look.coat, accent, look.tint);
         let line = match look.border {
             Border::Normal => return,
             Border::Clear if dark => Color::WHITE.alpha(0.45),
             Border::Clear => Color::BLACK.alpha(0.30),
             Border::Off => Color::WHITE.alpha(0.0),
+            Border::Accent => self.pal.accent.alpha(0.7),
         };
         self.pal.rim = line;
     }
@@ -1198,6 +1220,19 @@ impl State {
     fn key(&self, monitor: isize) -> &str {
         self.choice().iter().find(|d| d.monitor == monitor).map_or("", |d| &d.key)
     }
+    pub fn edge_on(&self, monitor: isize) -> Edge {
+        let d = self.choice().iter().find(|d| d.monitor == monitor);
+        d.map_or(self.cfg.bar.edge, |d| self.cfg.bar.edge_on(&d.key, &d.shared))
+    }
+    /// Whether another screen goes on at that edge of this one.
+    pub fn shares(&self, monitor: isize, edge: Edge) -> bool {
+        self.displays.iter().any(|d| d.monitor == monitor && d.shared.contains(&edge))
+    }
+    /// Whether some bar lies at the bottom or the top, and whether some bar stands at a side.
+    pub fn bars_lie(&self) -> (bool, bool) {
+        let edges: Vec<Edge> = self.bars.iter().map(|m| self.edge_on(*m)).chain(self.bars.is_empty().then_some(self.cfg.bar.edge)).collect();
+        (edges.iter().any(|e| !e.upright()), edges.iter().any(|e| e.upright()))
+    }
     pub fn hide_on(&self, monitor: isize) -> Hide {
         self.cfg.bar.hide_on(self.key(monitor))
     }
@@ -1392,7 +1427,7 @@ impl State {
         let (what, now) = (self.pill(monitor), Instant::now());
         let news = [self.told_until, self.song_until.filter(|_| what == Pill::Media)].into_iter().flatten().any(|t| t > now);
         let more = what != self.pill_rest() || news || self.keys.is_some_and(|k| k.monitor == monitor);
-        self.cfg.bar.edge.upright() && what != Pill::Idle && more && self.no_place.get() != Some(monitor)
+        self.edge_on(monitor).upright() && what != Pill::Idle && more && self.no_place.get() != Some(monitor)
     }
     /// Whether the pill stays off the bar, as it has nothing to say.
     pub fn pill_away(&self, monitor: isize) -> bool {
@@ -1604,16 +1639,25 @@ pub mod tests {
         let v = Display::list(&all, &names);
         assert_eq!(v.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["Desk (2)", "Desk (1)", "Screen 3", "Glasses", "Remote"]);
         assert_eq!(v.iter().map(|d| d.key.as_str()).collect::<Vec<_>>(), ["p1", "p2", "p3", r"\\.\DISPLAY4", r"\\.\DISPLAY5"]);
+        assert_eq!([&v[0].shared, &v[1].shared, &v[4].shared], [&vec![Edge::Left, Edge::Right], &vec![Edge::Right], &vec![Edge::Left]]);
+        // One that is only near a corner is no neighbour, and one above is none at the side.
+        let (corner, above) = (os::util::Monitor { x: 1920, y: 1080, ..m(6, 6, 0) }, os::util::Monitor { y: -1080, ..m(7, 7, 300) });
+        assert_eq!(Display::shared(&all[0], &[all[0].clone(), corner, above]), [Edge::Top]);
     }
     #[test]
     fn what_is_said_of_one_screen_counts_beside_others() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
-        let display = |monitor, key: &str| Display { monitor, key: key.into(), name: key.into() };
+        let display = |monitor, key: &str| Display { monitor, key: key.into(), name: key.into(), shared: if monitor == 1 { vec![Edge::Left] } else { vec![Edge::Right] } };
         st.displays = vec![display(1, "desk"), display(2, "tv")];
         st.cfg.bar.on_screen("tv", |s| (s.hide, s.without) = (Some(Hide::Always), vec![Island::Status]));
         st.only = Some("tv".into());
         assert_eq!((st.hide_on(1), st.hide_on(2), st.only().map(|d| d.monitor)), (Hide::Never, Hide::Always, Some(2)));
         assert_eq!((st.islands_on(1).count(), st.islands_on(2).count()), (7, 6));
+        assert_eq!((st.edge_on(1), st.edge_on(2), st.bars_lie()), (Edge::Bottom, Edge::Bottom, (true, false)));
+        (st.cfg.bar.outer, st.bars) = (true, vec![1, 2]);
+        assert_eq!((st.edge_on(1), st.edge_on(2), st.bars_lie()), (Edge::Right, Edge::Left, (false, true)));
+        st.cfg.bar.on_screen("tv", |s| s.edge = Some(Edge::Top));
+        assert_eq!((st.edge_on(2), st.bars_lie()), (Edge::Top, (true, true)));
         // Alone, a screen without a clock would be the only one there is.
         st.displays.remove(0);
         assert_eq!((st.hide_on(2), st.islands_on(2).count(), st.only()), (Hide::Never, 7, None));

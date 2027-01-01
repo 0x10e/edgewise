@@ -12,6 +12,12 @@ those who use Smooth: what they will notice, in plain words.
 - Sliders are a thin line with a round thumb, as in Windows.
 - Quieter from the start: the accent colour is that of Windows, movements do not bounce, icons do not grow under the pointer, and the player
   does not take its colour from the album cover. All of this can be switched back on in the settings. What you have set yourself stays.
+- Every screen can have its bar at another edge: *Settings → Bar → Settings for*.
+- With two screens side by side the bars can be on the *outer sides*, the left one on the left and the right one on the right, away from where
+  the screens meet.
+- A hidden bar between two screens is easy to call: stay at the edge for a moment. It no longer lights up when you only go to the other screen.
+- More to choose under *Settings → Appearance*: three ready-made looks, grey, coloured or black and white glass, islands as squircles or capsules, a
+  border in the accent colour, and any accent colour you like. Under *Bar* there is the space between the islands.
 
 ## 0.7.1
 

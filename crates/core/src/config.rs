@@ -1,6 +1,6 @@
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
 use crate::agents::Maker;
-use crate::color::Color;
+use crate::color::{Coat, Color};
 use crate::feeds::Town;
 use crate::stash::Stash;
 use serde::de::DeserializeOwned;
@@ -135,7 +135,15 @@ choice!(
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(
     /// The thin line around the glass.
-    Border { Normal, Clear, Off }
+    Border { Normal, Clear, Off, Accent }
+);
+choice!(
+    /// What the islands of the bar look like: with the corners everything has, or as round as they can be.
+    Shape { Squircle, Capsule }
+);
+choice!(
+    /// Ready-made appearances: a part of Windows, colourful clear glass, or as little as possible.
+    Ready { Windows, Glass, Minimal }
 );
 choice!(Theme { Dark, Light, Auto });
 choice!(
@@ -449,12 +457,14 @@ pub struct Switcher {
 pub struct Look {
     pub theme: Theme,
     pub glass: Glass,
+    pub coat: Coat,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
     /// How dark the shadows are, in per cent. At 0 there are none.
     pub shadows: f32,
     /// How round the corners of islands and panels are, in per cent. At 0 they are square.
     pub corners: f32,
+    pub shape: Shape,
     pub border: Border,
     /// `#rrggbb`; empty follows the wallpaper.
     pub accent: String,
@@ -471,6 +481,8 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    /// A screen with another one on one side only has the bar on its other side, away from where both meet.
+    pub outer: bool,
     /// The islands in the middle, and those at the two ends of the screen, each from left to right. None is there twice.
     pub order: Vec<Island>,
     pub left: Vec<Island>,
@@ -495,6 +507,8 @@ pub struct Bar {
     pub reserve_space: bool,
     /// How far the bar is from the edge of the screen, in units of the interface.
     pub distance: f32,
+    /// How far the islands are from each other.
+    pub gap: f32,
     pub backing: Backing,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
@@ -567,6 +581,8 @@ pub struct OnScreen {
     /// There is no bar on it.
     pub off: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub edge: Option<Edge>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub hide: Option<Hide>,
     /// Islands that are left out there.
     pub without: Vec<Island>,
@@ -611,6 +627,15 @@ impl Bar {
         if s != OnScreen::default() {
             self.screens.insert(screen.to_owned(), s);
         }
+    }
+    /// Where the bar of this screen is. `shared`: the edges where another screen goes on.
+    pub fn edge_on(&self, screen: &str, shared: &[Edge]) -> Edge {
+        let outer = match [Edge::Left, Edge::Right].map(|e| shared.contains(&e)) {
+            [false, true] => Edge::Left,
+            [true, false] => Edge::Right,
+            _ => self.edge,
+        };
+        self.screens.get(screen).and_then(|s| s.edge).unwrap_or(if self.outer { outer } else { self.edge })
     }
     pub fn hide_on(&self, screen: &str) -> Hide {
         self.screens.get(screen).and_then(|s| s.hide).unwrap_or(self.hide)
@@ -765,6 +790,7 @@ impl Bar {
         }
         self.tray_hidden.retain(|k| !self.tray_pins.contains(k));
         self.distance = if self.distance.is_finite() { self.distance.clamp(0.0, Bar::DISTANCE_MAX).round() } else { 8.0 };
+        self.gap = if self.gap.is_finite() { self.gap.clamp(0.0, Bar::GAP_MAX).round() } else { 8.0 };
         self.growth = if self.growth.is_finite() { self.growth.clamp(Bar::GROWTH_MIN, Bar::GROWTH_MAX) } else { 1.4 };
         self.recent = self.recent.min(Bar::RECENT_MAX);
         self.icon_size = if self.icon_size.is_finite() { self.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
@@ -823,17 +849,13 @@ impl Profile {
 
 impl Bar {
     pub const DISTANCE_MAX: f32 = 24.0;
+    pub const GAP_MAX: f32 = 24.0;
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
     pub const GROWTH_MIN: f32 = 1.1;
     pub const GROWTH_MAX: f32 = 1.8;
     pub const RECENT_MAX: u8 = 5;
 
-    /// Whether panels open beside the bar and leave the islands where they are. Next to an upright one they always do: most
-    /// are so high that hardly an island would keep its place.
-    pub fn floats(&self) -> bool {
-        self.floating_panels || self.edge.upright()
-    }
     /// How far an icon really grows: big ones have less room before they lie on their neighbours.
     pub fn grows(&self) -> f32 {
         self.growth.min(47.0 / self.icon_size)
@@ -1111,9 +1133,11 @@ impl Default for Look {
         Self {
             theme: Theme::Auto,
             glass: Glass::Live,
+            coat: Coat::Grey,
             tint: 0.8,
             shadows: 40.0,
             corners: 100.0,
+            shape: Shape::Squircle,
             border: Border::Normal,
             accent: "windows".into(),
             font: String::new(),
@@ -1126,11 +1150,32 @@ impl Default for Look {
         }
     }
 }
+impl Look {
+    fn dressed(&self, to: Ready) -> Look {
+        let usual = Look::default();
+        let Look { coat, tint, shadows, corners, shape, border, accent, style, album_colour, .. } = match to {
+            Ready::Windows => usual,
+            Ready::Glass => {
+                Look { coat: Coat::Accent, tint: 0.6, shadows: 100.0, shape: Shape::Capsule, border: Border::Clear, accent: String::new(), style: MotionStyle::Springy, album_colour: true, ..usual }
+            }
+            Ready::Minimal => Look { coat: Coat::Plain, tint: 0.95, shadows: 0.0, corners: 60.0, border: Border::Off, ..usual },
+        };
+        Look { coat, tint, shadows, corners, shape, border, accent, style, album_colour, ..self.clone() }
+    }
+    /// Which of the ready-made appearances this is. What has nothing to do with them, such as the typeface, does not matter.
+    pub fn ready(&self) -> Option<Ready> {
+        Ready::ALL.iter().copied().find(|r| self.dressed(*r) == *self)
+    }
+    pub fn dress(&mut self, to: Ready) {
+        *self = self.dressed(to);
+    }
+}
 impl Default for Bar {
     fn default() -> Self {
         use Island::*;
         Self {
             edge: Edge::Bottom,
+            outer: false,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             left: vec![],
             right: vec![],
@@ -1145,6 +1190,7 @@ impl Default for Bar {
             on_alert: false,
             reserve_space: true,
             distance: 8.0,
+            gap: 8.0,
             backing: Backing::Off,
             icon_size: 26.0,
             magnify: false,
@@ -1800,6 +1846,16 @@ mod tests {
         assert!(Config::parse("[bar]\nedge = 'top'\n[bar.screens.tv]\nhide = 'later'").bar.edge == Edge::Top);
     }
     #[test]
+    fn a_bar_stays_away_from_where_two_screens_meet() {
+        use Edge::*;
+        let mut b = Config::parse("[bar]\nedge = 'top'\nouter = true\n[bar.screens.tv]\nedge = 'bottom'").bar;
+        assert_eq!([b.edge_on("left", &[Right]), b.edge_on("right", &[Left])], [Left, Right]);
+        assert_eq!([b.edge_on("alone", &[]), b.edge_on("between", &[Left, Right]), b.edge_on("above", &[Bottom])], [Top; 3], "no side is better");
+        assert_eq!(b.edge_on("tv", &[Right]), Bottom, "what is said of one screen comes first");
+        b.outer = false;
+        assert_eq!([b.edge_on("left", &[Right]), b.edge_on("tv", &[Right])], [Top, Bottom]);
+    }
+    #[test]
     fn a_size_with_a_name_is_understood() {
         for (raw, is) in
             [("'small'", 88.0), ("'normal'", 100.0), ("'large'", 114.0), ("'larger'", 130.0), ("'huge'", 100.0), ("85", 85.0), ("92.4", 92.0), ("7", 70.0), ("900", 150.0), ("true", 100.0)]
@@ -1812,7 +1868,22 @@ mod tests {
     fn the_distance_stays_sane() {
         for (raw, is) in [("20", 20.0), ("-4.0", 0.0), ("90.0", 24.0), ("7.6", 8.0), ("nan", 8.0), ("'lots'", 8.0)] {
             assert_eq!(Config::parse(&format!("[bar]\ndistance = {raw}")).bar.distance, is, "distance = {raw}");
+            assert_eq!(Config::parse(&format!("[bar]\ngap = {raw}")).bar.gap, is, "gap = {raw}");
         }
+    }
+    #[test]
+    fn a_ready_made_look_is_known_again() {
+        let mut c = Config::default();
+        assert_eq!(c.look.ready(), Some(Ready::Windows), "it looks like that from the start");
+        c.look.font = "Georgia".into();
+        for r in Ready::ALL {
+            c.look.dress(*r);
+            c.repair();
+            let c = Config::parse(&toml::to_string_pretty(&c).unwrap());
+            assert_eq!((c.look.ready(), c.look.font.as_str()), (Some(*r), "Georgia"));
+        }
+        c.look.corners = 35.0;
+        assert_eq!(c.look.ready(), None);
     }
     #[test]
     fn the_tray_starts_next_to_the_clock() {

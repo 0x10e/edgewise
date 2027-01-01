@@ -3,7 +3,6 @@ use crate::acts::At;
 use crate::app::{App, Tick};
 use crate::drop::{self, Does, Hint, Load};
 use crate::jobs::Msg;
-use crate::layout::GAP;
 use crate::overlay::{in_the_middle, Cargo, Panel, Side, Slot};
 use crate::state::*;
 use crate::surface::{DragIcon, Place, Poke, Pull};
@@ -12,6 +11,7 @@ use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev, Touch};
 use smooth_compose::reading::starts_rtl;
+use smooth_core::color::Color;
 use smooth_core::config::{Bar, General, Island, Scrolling, TrayDrop, Wheel};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::finger::{self, Finger, Lift, Step, Under};
@@ -174,11 +174,13 @@ impl App {
         if !self.at_edge(&self.screens[n]) {
             return;
         }
-        if self.st.cfg.bar.edge_glow {
+        // On the way to the next screen nothing lights up, and the bar is called only by who stays for a moment.
+        let passing = self.screens[n].shared;
+        if self.st.cfg.bar.edge_glow && !passing {
             let at = self.screens[n].along(self.last);
             self.screens[n].touched(self.motion, at);
         }
-        self.after(Tick::Reveal, 30);
+        self.after(Tick::Reveal, if passing { 120 } else { 30 });
     }
     fn moved(&mut self, h: isize, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
@@ -617,7 +619,7 @@ impl App {
         }
         // An open panel says more than the bubble of an island, which would lie on top of it. One that has grown out of its
         // island is in the place of that, and what is in it still has something to say.
-        let own = self.panel().and_then(|w| crate::overlay::grows_from(&self.st, w));
+        let own = self.panel().and_then(|w| crate::overlay::grows_from(&self.st, w, mon));
         if matches!(slot, Slot::Bar(i) if own != Some(i)) && !self.soft && self.shown.panel.is_some() {
             return;
         }
@@ -949,6 +951,9 @@ impl App {
                 }
             }
             Slide::Distance => self.set(|c| c.bar.distance = (Bar::DISTANCE_MAX * v).round()),
+            Slide::Gap => self.set(|c| c.bar.gap = (Bar::GAP_MAX * v).round()),
+            // The end of the circle is its beginning, and the thumb would jump there.
+            Slide::Hue => self.set(|c| c.look.accent = Color::from_hsl(359.0 * v, 0.8, 0.66).hex()),
             // The slider itself would be another one in the middle of being dragged.
             Slide::Size => {
                 self.st.size = Some(General::size_at(v));
@@ -1024,7 +1029,7 @@ impl App {
         let Some(s) = self.screens[n].surface(Slot::Bar(Island::Apps)) else { return };
         let start = edge.turn((s.rect.x, s.rect.y)).0;
         // In the order of the icons, which can be from right to left.
-        let way = if crate::layout::mirrored(&self.st) { -1.0 } else { 1.0 };
+        let way = if crate::layout::mirrored(&self.st, self.screens[n].m.id) { -1.0 } else { 1.0 };
         let all: Vec<_> = s.page.out.spots.iter().filter_map(|p| Some((p, p.drag.as_ref()?, p.act.app()?))).collect();
         let Some(from) = all.iter().position(|c| *c.1 == key) else { return };
         let centres: Vec<(String, f32)> = all.iter().map(|(p, _, id)| (id.to_string(), way * (edge.turn(p.r.center_point()).0 + start))).collect();
@@ -1083,8 +1088,8 @@ impl App {
         let others = rows.map(|r| r.into_iter().filter(|k| k.kind != i).collect::<Vec<_>>());
         let whole = s.edge.turn((s.ctx.w, s.ctx.h)).0;
         // From where the bar begins.
-        let x = if crate::layout::mirrored(&self.st) { whole - x } else { x };
-        let to = drop_at([&others[0], &others[1], &others[2]], held, x, now, whole, GAP, bar.distance);
+        let x = if crate::layout::mirrored(&self.st, s.m.id) { whole - x } else { x };
+        let to = drop_at([&others[0], &others[1], &others[2]], held, x, now, whole, bar.gap, bar.distance);
         if to != now {
             let after = to.1.checked_sub(1).map(|k| others[to.0][k].kind);
             self.set(|c| c.bar.move_to(i, Bar::ZONES[to.0], after));
@@ -1591,7 +1596,7 @@ impl App {
         let p = self.shown.menu.as_ref().or(self.shown.panel.as_ref())?;
         let n = self.screens.iter().position(|s| s.m.id == p.monitor)?;
         let slot = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().find(|s| self.screens[n].surface(*s).is_some());
-        Some((n, slot.or_else(|| crate::overlay::grows_from(&self.st, &p.what).map(Slot::Bar))?))
+        Some((n, slot.or_else(|| crate::overlay::grows_from(&self.st, &p.what, p.monitor).map(Slot::Bar))?))
     }
     /// Move the focus along the reading order.
     fn step(&mut self, by: isize) {
@@ -1681,8 +1686,8 @@ impl App {
         crate::uia::focused(self);
     }
     /// Where something opens that nobody has pointed at: below its button, or beside the middle of one on an upright bar.
-    fn below(&self, slot: Slot, r: Rect) -> (f32, f32) {
-        if matches!(slot, Slot::Bar(_)) && self.st.cfg.bar.edge.upright() {
+    fn below(&self, n: usize, slot: Slot, r: Rect) -> (f32, f32) {
+        if matches!(slot, Slot::Bar(_)) && self.screens[n].edge.upright() {
             r.center_point()
         } else {
             (if self.st.rtl { r.right() } else { r.x }, r.bottom())
@@ -1698,7 +1703,7 @@ impl App {
             self.close_menu();
             return self.go_to_letter(self.screens[n].m.id, l, true);
         }
-        let (x, y) = if matches!(act, Act::Tray(_) | Act::TrayMenu(_)) { r.center_point() } else { self.below(slot, r) };
+        let (x, y) = if matches!(act, Act::Tray(_) | Act::TrayMenu(_)) { r.center_point() } else { self.below(n, slot, r) };
         self.act(act, At { monitor: self.screens[n].m.id, slot, from: r, x, y });
     }
     /// Arrow keys on a slider change it.
@@ -2300,7 +2305,7 @@ impl App {
                 self.edited(*f);
             }
             _ => {
-                let (x, y) = self.below(slot, r);
+                let (x, y) = self.below(n, slot, r);
                 self.act(s.act, At { monitor: self.screens[n].m.id, slot, from: r, x, y })
             }
         }

@@ -4,6 +4,7 @@ use super::welcome::mark;
 use crate::ask::{Outcome, Who};
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::color::{Coat, Color};
 use smooth_core::config::*;
 use smooth_core::date::minutes;
 use smooth_core::i18n::{capital, english, percent, plural, tr, weekday_alone};
@@ -350,9 +351,11 @@ fn keys_of(p: Page) -> &'static [&'static str] {
         Page::Look => &[
             "look.theme",
             "look.glass",
+            "look.coat",
             "look.tint",
             "look.shadows",
             "look.corners",
+            "look.shape",
             "look.border",
             "look.accent",
             "look.font",
@@ -365,6 +368,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
         ],
         Page::Bar => &[
             "bar.edge",
+            "bar.outer",
             "bar.all_screens",
             "bar.screens",
             "bar.apps_on",
@@ -375,6 +379,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "bar.on_alert",
             "bar.reserve_space",
             "bar.distance",
+            "bar.gap",
             "bar.backing",
             "bar.locked",
             "bar.scrolling",
@@ -572,6 +577,9 @@ fn look(l: &mut List) {
     if !own {
         l.note(tr("A contrast theme is switched on in Windows, so its colours are used here too."));
     } else {
+        let ready = [("Windows 11", Ready::Windows), (tr("Glass"), Ready::Glass), (tr("Minimal"), Ready::Minimal)];
+        let now = cfg.look.ready();
+        l.pick(tr("Ready-made look"), "", &ready.map(|(name, to)| (name, now == Some(to), Rc::new(move |c: &mut Config| c.look.dress(to)) as Change)));
         l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
         if st.look.transparency {
             l.pick(
@@ -585,6 +593,7 @@ fn look(l: &mut List) {
         } else {
             l.note(tr("Transparency effects are switched off in Windows, so the glass is solid."));
         }
+        l.pick(tr("Colour of the glass"), "", picks!(cfg.look.coat, look.coat; tr("Grey") => Coat::Grey, tr("Accent") => Coat::Accent, tr("Black and white") => Coat::Plain));
         if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
             let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
             l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
@@ -592,8 +601,9 @@ fn look(l: &mut List) {
         l.amount(tr("Shadows"), &percent(cfg.look.shadows), cfg.look.shadows / 100.0, Slide::Shadows);
     }
     l.amount(tr("Round corners"), &percent(cfg.look.corners), cfg.look.corners / 100.0, Slide::Corners);
+    l.pick(tr("Shape of the islands"), "", picks!(cfg.look.shape, look.shape; tr("Squircle") => Shape::Squircle, tr("Capsule") => Shape::Capsule));
     if own {
-        l.pick(tr("Border"), "", picks!(cfg.look.border, look.border; tr("Off") => Border::Off, tr("Normal") => Border::Normal, tr("Clearer") => Border::Clear));
+        l.pick(tr("Border"), "", picks!(cfg.look.border, look.border; tr("Off") => Border::Off, tr("Normal") => Border::Normal, tr("Clearer") => Border::Clear, tr("Accent") => Border::Accent));
     }
     l.pick(
         tr("Save power"),
@@ -602,6 +612,8 @@ fn look(l: &mut List) {
     );
     if own {
         accent(l);
+        let (own, hue) = (Color::parse(&cfg.look.accent).unwrap_or(st.pal.accent), |c: Color| c.hsl().0 / 359.0);
+        l.amount(tr("Own colour"), &own.hex(), hue(own), Slide::Hue);
         l.toggle(tr("Colour from the album cover"), "", cfg.look.album_colour, |c| c.look.album_colour ^= true);
     }
     let font = Some(cfg.look.font.as_str()).filter(|f| !f.is_empty()).unwrap_or(tr("Like Windows"));
@@ -657,8 +669,16 @@ fn hiding_note(l: &mut List, now: Hide) {
 fn bar(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
+    let edges = [(tr("Bottom"), Edge::Bottom), (tr("Top"), Edge::Top), (tr("Left"), Edge::Left), (tr("Right"), Edge::Right)];
     if let Some(key) = only(l) {
         if has_bar(l, &key) {
+            let shared = st.only().map_or(&[][..], |d| &d.shared);
+            let (now, all) = (cfg.bar.edge_on(&key, shared), cfg.bar.edge_on("", shared));
+            let put = |to: Edge| -> Change {
+                let key = key.clone();
+                Rc::new(move |c| c.bar.on_screen(&key, |s| s.edge = (to != all).then_some(to)))
+            };
+            l.pick(tr("Place on the screen"), "", &edges.map(|(name, to)| (name, now == to, put(to))));
             let (now, all) = (cfg.bar.hide_on(&key), cfg.bar.hide);
             // What is like on the other screens goes on following them.
             hiding(l, now, |h| {
@@ -670,8 +690,19 @@ fn bar(l: &mut List) {
         return;
     }
     l.section(tr("Position"));
-    l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top, tr("Left") => Edge::Left, tr("Right") => Edge::Right));
+    let put = |to: Edge| -> Change { Rc::new(move |c| (c.bar.edge, c.bar.outer) = (to, false)) };
+    let mut places = edges.map(|(name, to)| (name, !cfg.bar.outer && cfg.bar.edge == to, put(to))).to_vec();
+    // Only for who has screens beside each other.
+    let beside = cfg.bar.outer || st.choice().iter().any(|d| d.shared.iter().any(|e| e.upright()));
+    if beside {
+        places.push((tr("Outer sides"), cfg.bar.outer, Rc::new(|c| c.bar.outer = true)));
+    }
+    l.pick(tr("Place on the screen"), "", &places);
+    if cfg.bar.outer {
+        l.note(tr("The outer sides are away from where two screens meet"));
+    }
     l.amount(tr("Distance from the edge"), &format!("{} px", cfg.bar.distance as u32), cfg.bar.distance / Bar::DISTANCE_MAX, Slide::Distance);
+    l.amount(tr("Space between the islands"), &format!("{} px", cfg.bar.gap as u32), cfg.bar.gap / Bar::GAP_MAX, Slide::Gap);
     l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
     if cfg.bar.all_screens {
         l.pick(
@@ -682,7 +713,7 @@ fn bar(l: &mut List) {
     }
     hiding(l, cfg.bar.hide, |h| Rc::new(move |c: &mut Config| c.bar.hide = h));
     if cfg.bar.hide == Hide::Never {
-        let ends = if cfg.bar.edge.upright() { tr("Maximised windows end beside it") } else { tr("Maximised windows end above it") };
+        let ends = if !st.bars_lie().0 { tr("Maximised windows end beside it") } else { tr("Maximised windows end above it") };
         l.toggle(tr("Keep space for the bar"), ends, cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true);
     }
     hiding_note(l, cfg.bar.hide);
@@ -702,7 +733,7 @@ fn bar(l: &mut List) {
     );
     l.toggle(tr("Lock the layout"), tr("Islands and apps stay where they are"), cfg.bar.locked, |c| c.bar.locked ^= true);
     l.button(tr("Reset the layout"), tr("The islands you see at the start come back to their places"), tr("Reset"), Act::Set(Rc::new(|c| c.bar.reset_layout())));
-    if !cfg.bar.edge.upright() {
+    if st.bars_lie().0 {
         l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
     }
     l.pick(tr("Mouse wheel over the bar"), "", picks!(cfg.bar.scrolling, bar.scrolling; tr("Volume") => Scrolling::Volume, tr("Switch desktops") => Scrolling::Desktops));
@@ -734,7 +765,7 @@ fn islands(l: &mut List) {
     if !cfg.bar.locked {
         l.note(tr("Drag islands along the bar to arrange them."));
     }
-    let ends = match cfg.bar.edge.upright() {
+    let ends = match !st.bars_lie().0 {
         true => [tr("Top"), tr("Bottom")],
         // Where one reads from right to left, the first group is on the right.
         false if st.rtl => [tr("Right"), tr("Left")],
@@ -812,7 +843,7 @@ fn islands(l: &mut List) {
         }
     }
     // On an upright bar there is only room for the compact form.
-    if Island::ALL.iter().any(|i| i.meter() && cfg.bar.zone(*i).is_some()) && !cfg.bar.edge.upright() {
+    if Island::ALL.iter().any(|i| i.meter() && cfg.bar.zone(*i).is_some()) && st.bars_lie().0 {
         l.pick(
             tr("Meters"),
             tr("Memory, processor and the like"),
@@ -918,7 +949,7 @@ fn apps(l: &mut List) {
     l.section(tr("On the bar"));
     l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
     l.pick(tr("Several windows of an app"), "", picks!(cfg.bar.several, bar.several; tr("Next one") => Several::Next, tr("Show all") => Several::Show, tr("An icon each") => Several::Apart));
-    if cfg.bar.several == Several::Apart && !cfg.bar.edge.upright() {
+    if cfg.bar.several == Several::Apart && st.bars_lie().0 {
         l.toggle(tr("Titles next to the icons"), tr("While there is room for them"), cfg.bar.titles, |c| c.bar.titles ^= true);
     }
     l.pick(tr("Scrolling over an app"), "", picks!(cfg.bar.wheel, bar.wheel; tr("Off") => Wheel::Nothing, tr("Its windows") => Wheel::Windows, tr("Volume") => Wheel::Volume));
@@ -1066,7 +1097,7 @@ fn search(l: &mut List) {
     l.toggle(tr("Use the Start menu of Windows"), if cfg.general.search_key { tr("Win+S still opens this one") } else { "" }, cfg.search.windows_start, |c| c.search.windows_start ^= true);
     // Floating panels are at their buttons, and so is Start then.
     let places = [(tr("At the pill"), StartAt::Pill), (tr("In the middle"), StartAt::Middle), (tr("At its button"), StartAt::Button)];
-    let places = &places[cfg.bar.floats() as usize..];
+    let places = &places[(cfg.bar.floating_panels || !st.bars_lie().0) as usize..];
     let now = places.iter().map(|p| p.1).find(|p| *p == cfg.search.start_at).unwrap_or(StartAt::Button);
     let put = |to: StartAt| -> Change { Rc::new(move |c: &mut Config| c.search.start_at = to) };
     l.pick(tr("Where Start opens"), "", &places.iter().map(|(name, to)| (*name, now == *to, put(*to))).collect::<Vec<_>>());
@@ -1398,7 +1429,7 @@ fn accent(l: &mut List) {
             _ => "",
         };
         let own = st.look.accent.filter(|_| *hex == "windows").map(|c| smooth_core::color::readable(smooth_core::color::rgb(c)));
-        let col = own.or(smooth_core::color::Color::parse(hex)).unwrap_or(st.accent);
+        let col = own.or(Color::parse(hex)).unwrap_or(st.accent);
         l.ui.p.circle(r.cx(), r.cy(), 10.0, col);
         if *hex == "#ffffff" {
             // It would be lost on light glass.

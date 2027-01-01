@@ -16,6 +16,7 @@ pub mod widgets;
 use crate::state::*;
 use crate::ui::{Ctx, Ui};
 use smooth_compose::painter::Shared;
+use smooth_core::config::Shape;
 
 /// Parts of the state. A view is painted again only when one of its parts changed.
 pub mod topic {
@@ -236,6 +237,7 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
 /// How far the corners of glass of that size reach. See `shapes::corner`.
 pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
     let round = match what {
+        What::Island(_) if st.cfg.look.shape == Shape::Capsule => return (w.min(h) / 2.0).min(24.0),
         // With all of the half it would be a capsule.
         What::Island(_) => (w.min(h) * 0.48).min(24.0),
         What::Menu(_) | What::Widget(smooth_core::config::Island::Tray) => 18.0,

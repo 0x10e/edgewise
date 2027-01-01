@@ -139,6 +139,31 @@ pub struct Contrast {
     pub link: Color,
 }
 
+/// What the glass is made of: the greys of Windows 11, with some of the accent in it, or as dark or as light as can be.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Coat {
+    #[default]
+    Grey,
+    Accent,
+    Plain,
+}
+impl Coat {
+    pub const ALL: [Coat; 3] = [Coat::Grey, Coat::Accent, Coat::Plain];
+    fn colour(self, dark: bool, accent: Color) -> Color {
+        let (h, s, _) = accent.hsl();
+        match (self, dark) {
+            (Coat::Grey, true) => rgb(0x202020),
+            (Coat::Grey, false) => rgb(0xf3f3f3),
+            // A grey accent leaves it grey.
+            (Coat::Accent, true) => Color::from_hsl(h, s.min(0.32), 0.12),
+            (Coat::Accent, false) => Color::from_hsl(h, s.min(0.5), 0.94),
+            (Coat::Plain, true) => Color::BLACK,
+            (Coat::Plain, false) => Color::WHITE,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub dark: bool,
@@ -170,12 +195,11 @@ pub struct Palette {
 }
 
 impl Palette {
-    pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
+    pub fn new(dark: bool, coat: Coat, accent: Color, strength: f32) -> Self {
+        let base = coat.colour(dark, accent);
         let strength = strength.clamp(0.3, 0.95);
         let on_accent = if accent.contrast(rgb(0x101014)) >= accent.contrast(Color::WHITE) { rgb(0x101014) } else { Color::WHITE };
         if dark {
-            // The greys of Windows 11, which take no colour from the accent.
-            let base = rgb(0x202020);
             Self {
                 dark,
                 text: Color::WHITE,
@@ -200,7 +224,6 @@ impl Palette {
         } else {
             // White glass needs more body than black, or a dark wallpaper makes it look dirty.
             let strength = 1.0 - (1.0 - strength) * 0.62;
-            let base = rgb(0xf3f3f3);
             let mut accent = accent;
             while accent.contrast(Color::WHITE) < 4.5 {
                 accent = accent.mix(Color::BLACK, 0.06);
@@ -210,7 +233,8 @@ impl Palette {
                 text: rgb(0x16161a),
                 dim: Color::BLACK.alpha(0.68),
                 faint: Color::BLACK.alpha(0.56),
-                card: Color::WHITE.alpha(0.7),
+                // White would be lost on white.
+                card: if coat == Coat::Plain { Color::BLACK.alpha(0.04) } else { Color::WHITE.alpha(0.7) },
                 track: Color::BLACK.alpha(0.08),
                 well: Color::BLACK.alpha(0.055),
                 raised: Color::WHITE.alpha(0.88),
@@ -296,12 +320,12 @@ mod tests {
     #[test]
     fn small_grey_text_is_readable() {
         for h in (0..360).step_by(15) {
-            for dark in [true, false] {
-                let p = Palette::new(dark, vivid(Color::from_hsl(h as f32, 0.9, 0.4)), 0.7);
+            for (dark, coat) in [true, false].into_iter().flat_map(|d| Coat::ALL.map(|c| (d, c))) {
+                let p = Palette::new(dark, coat, vivid(Color::from_hsl(h as f32, 0.9, 0.4)), 0.7);
                 let on = |c: Color, below: Color| below.mix(c.alpha(1.0), c.a);
                 for below in [p.solid, on(p.card, p.solid), on(p.well, p.solid)] {
                     let (dim, faint) = (on(p.dim, below).contrast(below), on(p.faint, below).contrast(below));
-                    assert!(faint >= 4.5, "hue {h} dark {dark}: {faint}");
+                    assert!(faint >= 4.5, "hue {h} dark {dark} {coat:?}: {faint}");
                     assert!(dim >= faint * 1.4, "the two greys can be told apart: {dim} {faint}");
                 }
             }
@@ -338,10 +362,10 @@ mod tests {
     #[test]
     fn text_is_readable_on_every_accent() {
         for h in (0..360).step_by(15) {
-            for dark in [true, false] {
-                let p = Palette::new(dark, vivid(Color::from_hsl(h as f32, 0.9, 0.4)), 0.7);
+            for (dark, coat) in [true, false].into_iter().flat_map(|d| Coat::ALL.map(|c| (d, c))) {
+                let p = Palette::new(dark, coat, vivid(Color::from_hsl(h as f32, 0.9, 0.4)), 0.7);
                 assert!(p.text.contrast(p.solid) > 7.0);
-                assert!(p.on_accent.contrast(p.accent) > 3.0, "hue {h} dark {dark}: {}", p.on_accent.contrast(p.accent));
+                assert!(p.on_accent.contrast(p.accent) > 3.0, "hue {h} dark {dark} {coat:?}: {}", p.on_accent.contrast(p.accent));
             }
         }
     }

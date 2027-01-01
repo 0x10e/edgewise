@@ -707,7 +707,7 @@ impl App {
 
     /// The pill of an upright bar says in full what has just begun, before it goes on in short.
     fn tell(&mut self) {
-        let news = self.st.cfg.bar.edge.upright().then(|| self.st.pill_news()).flatten();
+        let news = self.st.bars_lie().1.then(|| self.st.pill_news()).flatten();
         if news != self.told {
             self.st.told_until = news.is_some().then(|| Instant::now() + TOLD);
             self.told = news;
@@ -2088,7 +2088,7 @@ impl App {
     fn rebuild(&mut self) {
         let same = {
             let now = self.monitors();
-            now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m)
+            now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m) && !self.misplaced()
         };
         if same {
             if self.gfx.recover() {
@@ -2110,6 +2110,10 @@ impl App {
         self.start_over();
         // The screens may still be waking up.
         self.after(Tick::Display, 2000);
+    }
+    /// Whether a bar belongs to another edge by now, after a change of the settings or of the screens around it.
+    fn misplaced(&self) -> bool {
+        self.screens.iter().any(|s| self.st.edge_on(s.m.id) != s.edge || self.st.shares(s.m.id, s.edge) != s.shared)
     }
     pub fn start_over(&mut self) {
         self.end_peek();
@@ -2292,8 +2296,12 @@ impl App {
         let c = &self.st.cfg;
         // Nothing else tells that a window was maximised by its button. A hidden bar at the top or the right has to know it
         // too, to leave the window in front its buttons.
-        let follow = |h: Hide| h == Hide::Covered || h == Hide::Always && matches!(c.bar.edge, Edge::Top | Edge::Right);
-        wins::FOLLOW.store(c.bar.backing == Backing::Filled || self.screens.iter().any(|s| follow(self.st.hide_on(s.m.id))), Relaxed);
+        let follow = |s: &Overlay| match self.st.hide_on(s.m.id) {
+            Hide::Never => false,
+            Hide::Covered => true,
+            Hide::Always => matches!(s.edge, Edge::Top | Edge::Right),
+        };
+        wins::FOLLOW.store(c.bar.backing == Backing::Filled || self.screens.iter().any(follow), Relaxed);
         let on = c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial && !self.xbox;
         for s in &mut self.screens {
             s.reserve(&self.st, on && self.st.hide_on(s.m.id) == Hide::Never);
@@ -2689,13 +2697,13 @@ impl App {
         let island = match &what {
             What::Widget(i) => *i,
             What::Weather | What::Calendar | What::Quick(_) => Island::Status,
-            What::Start if floats(&self.st, &what) => Island::Apps,
+            What::Start if floats(&self.st, &what, monitor) => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
-            if !floats(&self.st, &what) {
+            if !floats(&self.st, &what, monitor) {
                 return Some(s.island(island).unwrap_or_else(|| s.anchor(&self.st)));
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
@@ -3507,7 +3515,7 @@ impl App {
             }
             self.after(Tick::Restyle, 25);
         }
-        if was.general.size != now.general.size || was.bar.edge != now.bar.edge || self.with_bar(&was) != self.with_bar(&now) {
+        if was.general.size != now.general.size || self.misplaced() || self.with_bar(&was) != self.with_bar(&now) {
             let open = self.shown.panel.clone();
             self.start_over();
             // Stay in the settings while trying things out.

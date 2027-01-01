@@ -44,6 +44,9 @@ What differs between screens is in `bar.screens`, by the path of the device (`ut
 change with a restart. Only the difference is kept, so whatever is set for all of them still reaches every screen. A screen
 on its own follows the settings for all, and when none of those connected should have a bar, the main one has it.
 
+So each screen has an edge of its own, and whoever wants to know it asks `State::edge_on` and never `bar.edge`. With *Outer sides* (`bar.outer`) a
+screen that has another one on its left only has the bar on the right, and the other way round; `Display::shared` says where screens meet.
+
 ## Glass
 
 A `Glass` is a backdrop, a tint, a rim, a shadow and content. All of them are tied by expressions to **five numbers in one property
@@ -331,6 +334,8 @@ reaches it), whether the pointer called it back, whether something of it is open
   once its neighbours have begun to make room, and a panel that grows out of it brings it back for as long as it is open.
 - With nothing to show, the window is hidden too, so the system can hand the screen to a video or a game directly.
   The thin line that can be left in its place keeps the window there, though never next to something full screen.
+- Where another screen goes on, the pointer does not stop at the edge. There the thread is six pixels wide and the bar waits for 120 ms, without the light,
+  so that it comes to who stays there and not to who only crosses over.
 - The input window keeps a thread of two pixels along the edge. Touching it lights up the place at once, and 30 ms later the bar comes out
   from there. It leaves once the pointer is 80 units away. At the top and at the right, the thread leaves out the corner with the buttons of a
   window.
