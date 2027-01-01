@@ -730,6 +730,10 @@ impl App {
                 self.st.explorer = crate::install::explorer();
                 self.dirty |= topic::VIEW;
             }
+            Act::QuickPreview(on) => {
+                smooth_files::set_flag("peek", on);
+                self.dirty |= topic::VIEW;
+            }
             Act::Install => {
                 if let Err(e) = crate::install::begin() {
                     self.say(tr("That did not work"), &e.message());

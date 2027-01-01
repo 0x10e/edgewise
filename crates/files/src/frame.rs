@@ -2,6 +2,7 @@
 use crate::browser::*;
 use crate::flyout::{choose, style, Icon, Item, Tip};
 use crate::look::{sign, Look, Sign};
+use crate::peek::{Peek, ASKS};
 use crate::sizes::SIZED;
 use crate::words::{bare, Words};
 use smooth_compose::{Align, Bitmap, Gfx, Layer, Painter, TextStyle};
@@ -76,6 +77,9 @@ enum Do {
     GroupUpwards(bool),
     Only(Filter),
     Preview,
+    Peek,
+    Peeks,
+    Sizes,
     Tree,
     Boxes,
     Endings,
@@ -122,6 +126,7 @@ pub struct Frame {
     font: Cell<HFONT>,
     back: Cell<HBRUSH>,
     tip: RefCell<Option<Tip>>,
+    peek: RefCell<Option<Rc<Peek>>>,
 }
 
 impl Frame {
@@ -171,6 +176,7 @@ impl Frame {
                 font: Cell::new(HFONT::default()),
                 back: Cell::new(HBRUSH::default()),
                 tip: RefCell::new(None),
+                peek: RefCell::new(None),
             });
             SetWindowLongPtrW(h, GWLP_USERDATA, Rc::as_ptr(&f) as isize);
             f.dress();
@@ -257,6 +263,7 @@ impl Frame {
         if let Some(t) = all.get(n) {
             t.b.focus();
         }
+        self.follow();
     }
     fn close_tab(&self, n: usize) {
         if self.tabs.borrow().len() < 2 {
@@ -291,8 +298,13 @@ impl Frame {
             self.counted();
             if n == self.at.get() {
                 self.named();
+                // The window had the keyboard before there were files to give it to.
+                if unsafe { GetFocus() } == self.h {
+                    t.b.focus();
+                }
             }
         } else if what == Told::Opens as isize {
+            self.put_away();
             t.b.open_selected();
         } else if what == Told::Found as isize {
             // Everything else that waits is between two helpings.
@@ -301,7 +313,32 @@ impl Frame {
             }
             return;
         }
+        if n == self.at.get() {
+            self.follow();
+        }
         self.paint();
+    }
+    /// Look into what is selected, or stop looking.
+    fn peek(&self) {
+        if self.peek.borrow().is_some() {
+            return self.put_away();
+        }
+        if !crate::place::flag("peek", true) {
+            return;
+        }
+        if let Ok(p) = Peek::new(&self.gfx, self.h) {
+            *self.peek.borrow_mut() = Some(p);
+            self.follow();
+        }
+    }
+    fn put_away(&self) {
+        let p = self.peek.take();
+        drop(p);
+    }
+    /// The preview shows what is selected now.
+    fn follow(&self) {
+        let (Some(p), Some(t)) = (self.peek.borrow().clone(), self.tab()) else { return };
+        p.look_at(t.b.selected().first().map(|i| (name(i, SIGDN_DESKTOPABSOLUTEPARSING), name(i, SIGDN_NORMALDISPLAY))));
     }
 
     // What is where, and how it looks.
@@ -727,6 +764,10 @@ impl Frame {
                 let s = shown();
                 all.push(Item::line());
                 all.push(Item::new(Icon::Sign(Sign::Details), bare(&w.frame(50224, "Preview pane")), Do::Preview).tick(self.ways.preview.get()).keys("Alt+P"));
+                let peeks = crate::place::flag("peek", true);
+                if peeks {
+                    all.push(Item::new(g('\u{e7b3}'), tr("Quick preview"), Do::Peek).keys("Alt+Space"));
+                }
                 all.push(Item::line());
                 all.push(Item::opens(
                     Icon::None,
@@ -736,6 +777,8 @@ impl Frame {
                         Item::new(Icon::None, w.shell(37588, "Item check boxes"), Do::Boxes).tick(s.0),
                         Item::new(Icon::None, w.shell(37570, "File name extensions"), Do::Endings).tick(s.1),
                         Item::new(Icon::None, w.shell(37572, "Hidden items"), Do::Secret).tick(s.2),
+                        Item::new(Icon::None, tr("Sizes of folders"), Do::Sizes).tick(crate::place::flag("sizes", true)),
+                        Item::new(Icon::None, tr("Quick preview"), Do::Peeks).tick(peeks),
                     ],
                 ));
                 all
@@ -805,6 +848,17 @@ impl Frame {
                 for t in self.tabs.borrow().clone() {
                     t.b.again();
                 }
+            }
+            Do::Peek => self.peek(),
+            Do::Peeks => {
+                crate::place::set_flag("peek", !crate::place::flag("peek", true));
+                self.put_away();
+            }
+            Do::Sizes => {
+                let on = !crate::place::flag("sizes", true);
+                crate::place::set_flag("sizes", on);
+                crate::sizes::ON.store(on, std::sync::atomic::Ordering::Relaxed);
+                b.refresh();
             }
             Do::Boxes | Do::Endings | Do::Secret => {
                 toggle(&d);
@@ -960,6 +1014,21 @@ impl Frame {
             (false, false, false, VK_BACK) if !naming => t.b.back(-1),
             (false, false, true, VK_UP) => t.b.up(),
             (false, false, true, VK_P) => self.carry_out(Do::Preview),
+            (false, false, true, VK_SPACE) if crate::place::flag("peek", true) => {
+                // Held down it stays as it is.
+                if m.lParam.0 & 1 << 30 == 0 {
+                    self.peek();
+                }
+            }
+            (false, false, false, VK_ESCAPE) if !naming && self.peek.borrow().is_some() => self.put_away(),
+            (false, false, false, VK_SPACE) if !naming && self.peek.borrow().as_ref().is_some_and(|p| p.play()) => {}
+            // A file that is being looked at could not be changed.
+            (_, _, false, VK_DELETE) | (false, false, false, VK_F2) => {
+                if let Some(p) = &*self.peek.borrow() {
+                    p.leave();
+                }
+                return false;
+            }
             (false, false, false, VK_F5) | (true, false, false, VK_R) if !naming => t.b.refresh(),
             (true, false, false, VIRTUAL_KEY(n @ 0x31..=0x39)) => self.show_tab(if n == 0x39 { count - 1 } else { (n - 0x31) as usize }),
             _ => return false,
@@ -979,6 +1048,18 @@ impl Frame {
         unsafe {
             match m {
                 TOLD => self.told(w.0, l.0),
+                ASKS => {
+                    if w.0 == 1 {
+                        if let Some(t) = self.tab() {
+                            if t.b.selected_folder().is_some() {
+                                t.b.open_selected();
+                            } else {
+                                t.b.verb(PCSTR::null());
+                            }
+                        }
+                    }
+                    self.put_away();
+                }
                 // Not right away: more may follow, and a view that is still filling takes it amiss.
                 SIZED => {
                     SetTimer(Some(self.h), 2, 400, None);
@@ -1151,6 +1232,9 @@ impl Frame {
                     if self.look.replace(l) != l {
                         crate::follow_theme(l.dark);
                         self.dress();
+                        if let Some(p) = &*self.peek.borrow() {
+                            p.dress(l);
+                        }
                         let _ = InvalidateRect(Some(self.h), None, true);
                         self.paint();
                     }
@@ -1158,6 +1242,7 @@ impl Frame {
                 }
                 WM_CLOSE => {
                     self.hush();
+                    self.put_away();
                     crate::place::remember(self.h);
                     self.stop_typing();
                     let all = std::mem::take(&mut *self.tabs.borrow_mut());

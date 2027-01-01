@@ -555,6 +555,8 @@ fn general(l: &mut List) {
     // Folders would not open any more when a copy that lies just anywhere is thrown away.
     if st.installed {
         l.switch(tr("Replace File Explorer"), tr("Folders and Win+E open in Edgewise, with the sizes of folders"), st.explorer, Act::Explorer(!st.explorer));
+        let on = smooth_files::flag("peek", true);
+        l.switch(tr("Quick preview"), tr("Alt+Space shows the selected file: pictures, films, music, PDF, slides and more"), on, Act::QuickPreview(!on));
     }
     l.toggle(tr("Step aside for games"), tr("Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
     stand_ins(l);

@@ -14,6 +14,10 @@ those who use Edgewise: what they will notice, in plain words.
   folders and Win+E there, and can be switched off again at any time.
 - An index of file names on this PC, made once a day in the background, answers searches within milliseconds, in the window with files and in Start.
   The one of the day before is deleted.
+- *Quick preview* in the window with files: select a file and press Alt+Space to see it at once, large and without opening a program. Pictures, moving
+  GIFs, films, music, PDF, PowerPoint, Word, Excel, text, code and archives; for the rest what it is and how large. The arrow keys go on to the next one, the
+  space bar stops a film, and Alt+Space or Esc closes it. It can be switched off under *Settings → General* or *View → Show*.
+- The column with sizes says `4.3 MB` and `4.2 KB` instead of a long number of KB.
 - *Stream mode*: what you copied, login codes and screenshots that wait in the pill do not appear in streams, recordings and screenshots of the screen, in Discord
   and OBS as well. Only you see them. It is on, and can be switched off under *Settings → Privacy*.
 

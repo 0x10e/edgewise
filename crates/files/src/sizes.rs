@@ -11,7 +11,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
-use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_SDECIMAL};
+use windows::Win32::System::Com::StructuredStorage::{PropVariantToUInt64, PROPVARIANT};
 use windows::Win32::System::Memory::{VirtualProtect, PAGE_PROTECTION_FLAGS, PAGE_READWRITE};
 use windows::Win32::System::SystemServices::*;
 use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
@@ -41,6 +42,45 @@ unsafe extern "system" fn bind(me: Void, id: *const ITEMIDLIST, ctx: Void, iid: 
         }
     }
     r
+}
+
+type Format = unsafe extern "system" fn(Void, *const PROPVARIANT, PROPDESC_FORMAT_FLAGS, *mut PWSTR) -> HRESULT;
+static FORMAT: AtomicUsize = AtomicUsize::new(0);
+/// Windows is asked here how to write a value. It writes every size in KB, which for a folder is a row of digits nobody reads.
+unsafe extern "system" fn format(me: Void, v: *const PROPVARIANT, how: PROPDESC_FORMAT_FLAGS, out: *mut PWSTR) -> HRESULT {
+    let mut key = PROPERTYKEY::default();
+    if how.contains(PDFF_ALWAYSKB) && IPropertyDescription::from_raw_borrowed(&me).is_some_and(|d| d.GetPropertyKey(&mut key).is_ok()) && key == SIZE {
+        if let Ok(n) = PropVariantToUInt64(v) {
+            return SHStrDupW(&HSTRING::from(short(n, &decimal()))).map(|s| *out = s).into();
+        }
+    }
+    let before: Format = std::mem::transmute(FORMAT.load(Ordering::Relaxed));
+    before(me, v, how, out)
+}
+/// What stands before the decimals in this region.
+pub fn decimal() -> String {
+    let mut b = [0u16; 8];
+    unsafe { GetLocaleInfoEx(None, LOCALE_SDECIMAL, Some(&mut b)) };
+    util::text(&b)
+}
+/// `4.2 KB`, `4.3 MB`: one decimal, and none where it says nothing.
+pub fn short(bytes: u64, decimal: &str) -> String {
+    let (mut n, mut unit) = (bytes as f64, 0);
+    while n >= 999.95 && unit < 5 {
+        n /= 1024.0;
+        unit += 1;
+    }
+    let unit = ["B", "KB", "MB", "GB", "TB", "PB"][unit];
+    let n = format!("{n:.1}");
+    format!("{} {unit}", n.strip_suffix(".0").unwrap_or(&n).replace('.', decimal))
+}
+/// Put a function of ours in the place of one in such a table, and tell which one was there.
+unsafe fn instead(slot: *mut usize, ours: usize, before: &AtomicUsize) -> Result<()> {
+    let mut old = PAGE_PROTECTION_FLAGS::default();
+    VirtualProtect(slot as _, size_of::<usize>(), PAGE_READWRITE, &mut old)?;
+    before.store(*slot, Ordering::Relaxed);
+    *slot = ours;
+    VirtualProtect(slot as _, size_of::<usize>(), old, &mut old)
 }
 /// The path of a child, if it is a folder in the file system.
 unsafe fn folder(f: &IShellFolder, id: *const ITEMIDLIST) -> Option<String> {
@@ -150,7 +190,7 @@ fn asked<T>(f: impl FnOnce(&mut Asked) -> T) -> T {
     f(ASKED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default())
 }
 /// How much is in a folder, if that is known. If not, or not for sure any more, somebody goes and counts.
-fn size(path: &str) -> Option<u64> {
+pub fn size(path: &str) -> Option<u64> {
     if !ON.load(Ordering::Relaxed) {
         return None;
     }
@@ -266,13 +306,25 @@ pub fn begin(window: HWND, i: &IShellItem) -> Result<()> {
     WINDOW.store(util::id(window), Ordering::Relaxed);
     unsafe {
         let f: IShellFolder = i.BindToHandler(None, &BHID_SFObject)?;
-        let slot = (*(f.as_raw() as *const *mut u8)).add(std::mem::offset_of!(IShellFolder_Vtbl, BindToObject)) as *mut usize;
-        let mut old = PAGE_PROTECTION_FLAGS::default();
-        VirtualProtect(slot as _, size_of::<usize>(), PAGE_READWRITE, &mut old)?;
-        BEFORE.store(*slot, Ordering::Relaxed);
-        *slot = bind as *const () as usize;
-        VirtualProtect(slot as _, size_of::<usize>(), old, &mut old)?;
+        let slot = (*(f.as_raw() as *const *mut u8)).add(std::mem::offset_of!(IShellFolder_Vtbl, BindToObject));
+        instead(slot as _, bind as *const () as usize, &BEFORE)?;
+        let mut d = std::ptr::null_mut();
+        PSGetPropertyDescription(&SIZE, &IPropertyDescription::IID, &mut d)?;
+        let d = IPropertyDescription::from_raw(d);
+        let slot = (*(d.as_raw() as *const *mut u8)).add(std::mem::offset_of!(IPropertyDescription_Vtbl, FormatForDisplay));
+        instead(slot as _, format as *const () as usize, &FORMAT)?;
     }
     util::thread("sizes", count);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short;
+    #[test]
+    fn sizes_are_short() {
+        for (n, t) in [(0, "0 B"), (512, "512 B"), (4301, "4,2 KB"), (4_508_877, "4,3 MB"), (48 << 10, "48 KB"), (1023 << 10, "1 MB"), (52_066_530_304, "48,5 GB"), (u64::MAX, "16384 PB")] {
+            assert_eq!(short(n, ","), t);
+        }
+    }
 }

@@ -3,6 +3,7 @@ use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Graphics::Imaging::*;
+use windows::Win32::System::Com::StructuredStorage::{PropVariantToUInt32, PROPVARIANT};
 use windows::Win32::System::Com::*;
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -126,7 +127,78 @@ pub fn load(path: &str, max: u32) -> Result<Pixels> {
             }
         }
         let (_, fr) = best.ok_or(Error::from(E_FAIL))?;
-        copy_out(&f, &fr.cast()?, max)
+        // A camera held sideways only notes down that it was.
+        let turn = match value(&fr.GetMetadataQueryReader(), w!("/app1/ifd/{ushort=274}")) {
+            Some(3) => WICBitmapTransformRotate180,
+            Some(6) => WICBitmapTransformRotate90,
+            Some(8) => WICBitmapTransformRotate270,
+            _ => return copy_out(&f, &fr.cast()?, max),
+        };
+        let p = copy_out(&f, &fr.cast()?, max)?;
+        let b = f.CreateBitmapFromMemory(p.w, p.h, &GUID_WICPixelFormat32bppPBGRA, p.w * 4, &p.bgra)?;
+        let r = f.CreateBitmapFlipRotator()?;
+        r.Initialize(&b, turn)?;
+        copy_out(&f, &r.cast()?, 0)
+    }
+}
+/// How large the picture in a file is, without unpacking it.
+pub fn size(path: &str) -> Result<(u32, u32)> {
+    unsafe {
+        let d = wic()?.CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
+        let (mut w, mut h) = (0, 0);
+        d.GetFrame(0)?.GetSize(&mut w, &mut h)?;
+        Ok((w, h))
+    }
+}
+/// A number among what a picture says about itself.
+fn value(r: &Result<IWICMetadataQueryReader>, name: PCWSTR) -> Option<u32> {
+    unsafe {
+        let mut v = PROPVARIANT::default();
+        r.as_ref().ok()?.GetMetadataByName(name, &mut v).ok()?;
+        PropVariantToUInt32(&v).ok()
+    }
+}
+/// The pictures of a GIF that moves, each with how long it stays, in milliseconds. An error when it does not move, or when
+/// that would take more than `most` bytes.
+pub fn frames(path: &str, most: usize) -> Result<Vec<(Pixels, u32)>> {
+    unsafe {
+        let f = wic()?;
+        let d = f.CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
+        let all = d.GetMetadataQueryReader();
+        let n = d.GetFrameCount()?;
+        let size = value(&all, w!("/logscrdesc/Width")).zip(value(&all, w!("/logscrdesc/Height")));
+        let Some((w, h)) = size.filter(|(w, h)| n > 1 && *w as usize * *h as usize * 4 * n as usize <= most) else { return Err(E_FAIL.into()) };
+        let mut now = Pixels { w, h, bgra: room(w, h)? };
+        let mut out = vec![];
+        for i in 0..n {
+            let fr = d.GetFrame(i)?;
+            let about = fr.GetMetadataQueryReader();
+            let v = |n| value(&about, n).unwrap_or(0);
+            let (x, y, after) = (v(w!("/imgdesc/Left")), v(w!("/imgdesc/Top")), v(w!("/grctlext/Disposal")));
+            let p = copy_out(&f, &fr.cast()?, 0)?;
+            let before = (after == 3).then(|| now.bgra.clone());
+            // Only what this one covers is new.
+            let (cols, rows) = (p.w.min(w.saturating_sub(x)) as usize, p.h.min(h.saturating_sub(y)) as usize);
+            let at = |r: usize, c: usize| ((y as usize + r) * w as usize + x as usize + c) * 4;
+            for r in 0..rows {
+                for c in 0..cols {
+                    let s = (r * p.w as usize + c) * 4;
+                    if p.bgra[s + 3] != 0 {
+                        let t = at(r, c);
+                        now.bgra[t..t + 4].copy_from_slice(&p.bgra[s..s + 4]);
+                    }
+                }
+            }
+            // Browsers do not take less than this at its word either.
+            let wait = v(w!("/grctlext/Delay")) * 10;
+            out.push((now.clone(), if wait < 20 { 100 } else { wait }));
+            match before {
+                Some(b) => now.bgra = b,
+                None if after == 2 => (0..rows).for_each(|r| now.bgra[at(r, 0)..at(r, 0) + cols * 4].fill(0)),
+                None => {}
+            }
+        }
+        Ok(out)
     }
 }
 pub fn decode(bytes: &[u8], max: u32) -> Result<Pixels> {

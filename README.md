@@ -32,6 +32,9 @@ and Windows is as it was.
 
 ![Files: a folder with the sizes of the folders in it](docs/images/files.png)
 
+- **Quick preview:** select a file and press <kbd>Alt</kbd>+<kbd>Space</kbd> to see it at once, without opening a program: pictures, moving GIFs, films, music, PDF,
+  PowerPoint, Word, Excel, text, code and archives. The arrow keys go on to the next file, the wheel scrolls or zooms, <kbd>Space</kbd> stops what plays, and
+  <kbd>Esc</kbd> closes it. No Office is needed for it. Slides and documents are drawn simply: texts, pictures, colours and tables are there, charts and effects are not.
 - **Sizes of folders** are there at once from the index, and folders are counted again when you open the one they are in. That happens with the lowest
   priority Windows has, the small ones first. Large folders are only counted again when the index is more than an hour old and the PC is plugged in.
 - **The index** holds the names of files and the sizes of folders, and nothing of what is in them. It is made once a day in the background, and the one

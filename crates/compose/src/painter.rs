@@ -58,6 +58,8 @@ pub struct Shared {
     locale: RefCell<HSTRING>,
     /// The first of the ten digits that numbers are shown with.
     zero: Cell<char>,
+    /// For code: letters of equal width, with their size and width.
+    fixed: RefCell<Option<(f32, IDWriteTextFormat, f32)>>,
     round: ID2D1StrokeStyle,
     /// Figures of equal width, so clocks and percentages do not wobble.
     tabular: IDWriteTypography,
@@ -86,6 +88,7 @@ impl Shared {
                 family: RefCell::new(("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into())),
                 locale: Default::default(),
                 zero: Cell::new('0'),
+                fixed: Default::default(),
                 round: factory.cast::<ID2D1Factory>()?.CreateStrokeStyle(&cap, None)?,
             };
             s.old_icons = !s.has_family(ICONS);
@@ -189,6 +192,25 @@ impl Shared {
             l.SetTypography(&self.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: u32::MAX })?;
             Ok(l)
         }
+    }
+    fn fixed(&self, size: f32) -> Result<(IDWriteTextFormat, f32)> {
+        if let Some((_, f, w)) = self.fixed.borrow().as_ref().filter(|f| f.0 == size) {
+            return Ok((f.clone(), *w));
+        }
+        unsafe {
+            let name = if self.has_family("Cascadia Mono") { w!("Cascadia Mono") } else { w!("Consolas") };
+            let f = self.dwrite.CreateTextFormat(name, None, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!(""))?;
+            f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+            f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+            let mut m = DWRITE_TEXT_METRICS::default();
+            self.dwrite.CreateTextLayout(&[b'0' as u16; 64], &f, 1e5, 100.0)?.GetMetrics(&mut m)?;
+            *self.fixed.borrow_mut() = Some((size, f.clone(), m.width / 64.0));
+            Ok((f, m.width / 64.0))
+        }
+    }
+    /// How wide each letter of `Painter::code` is.
+    pub fn letter(&self, size: f32) -> f32 {
+        self.fixed(size).map_or(size * 0.6, |f| f.1)
     }
     /// Width and height of one line, or of a wrapped paragraph.
     pub fn measure(&self, text: &str, size: f32, weight: u16, wrap: Option<f32>) -> (f32, f32) {
@@ -625,6 +647,12 @@ impl<'a> Painter<'a> {
             let clip = if rtl || l.SetMaxWidth(w + 1000.0).is_err() { D2D1_DRAW_TEXT_OPTIONS_NONE } else { D2D1_DRAW_TEXT_OPTIONS_CLIP };
             self.dc.DrawTextLayout(v2(at.x, at.y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | clip);
         }
+    }
+    /// One line in letters of equal width, vertically centred in `a`.
+    pub fn code(&self, s: &str, a: Rect, size: f32, col: Color) {
+        let (Some(b), Ok((f, _))) = (self.brush(col), self.gfx.shared.fixed(size)) else { return };
+        let utf: Vec<u16> = s.encode_utf16().collect();
+        unsafe { self.dc.DrawText(&utf, &f, &r(self.at(a)), &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL) }
     }
     pub fn measure(&self, s: &str, size: f32, weight: u16) -> f32 {
         self.gfx.shared.measured(s, size, weight, None, self.zero()).0

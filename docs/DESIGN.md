@@ -492,6 +492,20 @@ done by Windows, and can be undone with Ctrl+Z as always. Names come from the te
 - **Search** (`search.rs`). The answers of the index are there at once; then the folders themselves are looked through, as the index may be a day old.
 - The dark list needs a word in the property bag of the view (`RibbonVisible`): without it Windows draws results white, as it does in old programs.
 
+### Quick preview
+
+`peek.rs` is the window, `inside.rs` reads the file on a thread of its own, and `core::papers` knows what is in slides, documents, tables and archives.
+
+- The window never takes the keyboard. The list keeps it, so the arrow keys go on to the next file, and the preview follows what is selected.
+- Nothing is loaded before it is asked for, and everything is let go with the window. PDF pages and pictures in documents are drawn when they come into sight,
+  plus one page in each direction, and are dropped again after that.
+- What was there stays for up to 180 ms while the next file is read, so that going through a folder does not flicker.
+- A file from the internet (`Zone.Identifier`) is never given to the preview handler of another program, as a page can make it call somewhere. One that is only in the
+  cloud is not fetched; the card with its name and size has to do.
+- <kbd>Delete</kbd> and <kbd>F2</kbd> make it let go of the file first, as a film that is open cannot be deleted.
+- The player is closed on another thread, because Windows takes half a second for it. The program ends without the goodbyes of the libraries, because
+  `Windows.Data.Pdf` crashes in its own.
+
 ### In place of File Explorer
 
 `shell/install.rs` writes three commands under `HKEY_CURRENT_USER\Software\Classes`: *open* and *explore* of `Folder`, and the one Win+E runs. They belong to this
