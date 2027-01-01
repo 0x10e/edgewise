@@ -989,3 +989,4 @@ Rotate left = Pasukti į kairę
 Rotate right = Pasukti į dešinę
 Full screen = Visas ekranas
 triangles = trikampių
+Search options = Ieškos parinktys

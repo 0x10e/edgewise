@@ -988,3 +988,4 @@ Rotate left = Xoay trái
 Rotate right = Xoay phải
 Full screen = Toàn màn hình
 triangles = tam giác
+Search options = Tùy chọn tìm kiếm

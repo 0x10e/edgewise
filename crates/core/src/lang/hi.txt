@@ -983,3 +983,4 @@ Rotate left = बाएँ घुमाएँ
 Rotate right = दाएँ घुमाएँ
 Full screen = फ़ुल स्क्रीन
 triangles = त्रिभुज
+Search options = खोज विकल्प

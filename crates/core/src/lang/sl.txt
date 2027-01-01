@@ -989,3 +989,4 @@ Rotate left = Zasukaj levo
 Rotate right = Zasukaj desno
 Full screen = Celozaslonski način
 triangles = trikotnikov
+Search options = Možnosti iskanja

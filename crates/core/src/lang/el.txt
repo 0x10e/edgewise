@@ -987,3 +987,4 @@ Rotate left = Περιστροφή αριστερά
 Rotate right = Περιστροφή δεξιά
 Full screen = Πλήρης οθόνη
 triangles = τρίγωνα
+Search options = Επιλογές αναζήτησης

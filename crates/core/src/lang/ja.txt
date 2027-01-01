@@ -986,3 +986,4 @@ Rotate left = 左に回転
 Rotate right = 右に回転
 Full screen = 全画面表示
 triangles = 個の三角形
+Search options = 検索オプション

@@ -989,3 +989,4 @@ Rotate left = Faire pivoter à gauche
 Rotate right = Faire pivoter à droite
 Full screen = Plein écran
 triangles = triangles
+Search options = Options de recherche

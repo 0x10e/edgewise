@@ -986,3 +986,4 @@ Rotate left = Putar ke kiri
 Rotate right = Putar ke kanan
 Full screen = Layar penuh
 triangles = segitiga
+Search options = Opsi pencarian

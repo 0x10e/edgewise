@@ -992,3 +992,4 @@ Rotate left = چرخش به چپ
 Rotate right = چرخش به راست
 Full screen = تمام‌صفحه
 triangles = مثلث
+Search options = گزینه‌های جستجو

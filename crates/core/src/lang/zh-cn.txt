@@ -986,3 +986,4 @@ Rotate left = 向左旋转
 Rotate right = 向右旋转
 Full screen = 全屏
 triangles = 个三角形
+Search options = 搜索选项

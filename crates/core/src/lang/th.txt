@@ -988,3 +988,4 @@ Rotate left = หมุนไปทางซ้าย
 Rotate right = หมุนไปทางขวา
 Full screen = เต็มจอ
 triangles = สามเหลี่ยม
+Search options = ตัวเลือกการค้นหา

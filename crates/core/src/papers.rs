@@ -15,6 +15,8 @@ const DEEPEST: usize = 200;
 pub struct Entry {
     pub name: String,
     pub size: u64,
+    /// The day and the time it was changed, the way DOS writes them.
+    pub stamp: u32,
     packed: u64,
     at: u64,
     method: u16,
@@ -43,7 +45,14 @@ impl<R: Read + Seek> Zip<R> {
         while b.get(i..i + 4) == Some(b"PK\x01\x02") {
             let n = |o, l| num(&b, i + o, l);
             let (name, extra, note) = (n(28, 2)? as usize, n(30, 2)? as usize, n(32, 2)? as usize);
-            all.push(Entry { name: String::from_utf8_lossy(b.get(i + 46..i + 46 + name)?).replace('\\', "/"), size: n(24, 4)?, packed: n(20, 4)?, at: n(42, 4)?, method: n(10, 2)? as u16 });
+            all.push(Entry {
+                name: String::from_utf8_lossy(b.get(i + 46..i + 46 + name)?).replace('\\', "/"),
+                size: n(24, 4)?,
+                stamp: n(12, 4)? as u32,
+                packed: n(20, 4)?,
+                at: n(42, 4)?,
+                method: n(10, 2)? as u16,
+            });
             i += 46 + name + extra + note;
         }
         Some(Zip { from, all })
@@ -82,6 +91,33 @@ impl<R: Read + Seek> Zip<R> {
     /// What is linked to by these kinds of links.
     fn parts(&mut self, l: &Links, kinds: &[&str]) -> HashMap<String, Node> {
         l.values().filter(|l| kinds.contains(&l.0.as_str())).filter_map(|l| Some((l.1.clone(), self.xml(&l.1)?))).collect()
+    }
+}
+/// Every word in slides, documents and tables, for looking for some of them.
+pub fn said<R: Read + Seek>(z: &mut Zip<R>) -> String {
+    let parts = ["word/", "ppt/slides/", "ppt/notesSlides/"];
+    let has = |n: &str| n.ends_with(".xml") && parts.iter().any(|p| n.strip_prefix(p).is_some_and(|n| !n.contains('/'))) || n == "xl/sharedStrings.xml" || n == "content.xml";
+    let names: Vec<String> = z.all.iter().filter(|e| has(&e.name)).map(|e| e.name.clone()).collect();
+    let mut out = String::new();
+    for b in names.iter().filter_map(|n| z.read(n)) {
+        if out.len() > MOST {
+            break;
+        }
+        between(&String::from_utf8_lossy(&b), &mut out);
+    }
+    out
+}
+/// What stands between the tags. A word may be in several pieces, and ends with its paragraph.
+fn between(xml: &str, out: &mut String) {
+    let mut rest = xml;
+    while let Some((text, tail)) = rest.split_once('<') {
+        out.push_str(&text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&"));
+        let Some((tag, tail)) = tail.split_once('>') else { return };
+        let name = tag.trim_matches('/').split_whitespace().next().unwrap_or_default();
+        if matches!(name.rsplit(':').next(), Some("p" | "h" | "si" | "tab" | "br" | "s")) {
+            out.push(' ');
+        }
+        rest = tail;
     }
 }
 fn num(b: &[u8], at: usize, len: usize) -> Option<u64> {
@@ -1175,6 +1211,14 @@ mod tests {
         Zip::open(Cursor::new(b)).unwrap()
     }
 
+    #[test]
+    fn words_of_papers() {
+        let of = |f: &[(&str, &str)]| said(&mut zip(f));
+        let word = of(&[("word/document.xml", "<w:p><w:r><w:t>a ze</w:t></w:r><w:r><w:t>bra &amp; I</w:t></w:r></w:p><w:p><w:t>walk</w:t></w:p>"), ("word/theme/x.xml", "<a>no</a>")]);
+        assert_eq!(word.split_whitespace().collect::<Vec<_>>(), ["a", "zebra", "&", "I", "walk"]);
+        assert_eq!(of(&[("xl/sharedStrings.xml", "<sst><si><t>one</t></si><si><t>two</t></si></sst>")]).trim(), "one  two".trim());
+        assert_eq!(of(&[("a.xml", "<p>no</p>"), ("content.xml", "<text:p>yes")]).trim(), "");
+    }
     #[test]
     fn archives_are_read_and_nonsense_is_refused() {
         let mut z = zip(&[("a.txt", "one"), ("dir/b.txt", "two two two two two two")]);

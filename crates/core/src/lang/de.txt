@@ -983,3 +983,4 @@ Rotate left = Nach links drehen
 Rotate right = Nach rechts drehen
 Full screen = Vollbild
 triangles = Dreiecke
+Search options = Suchoptionen

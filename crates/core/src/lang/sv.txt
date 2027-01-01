@@ -987,3 +987,4 @@ Rotate left = Rotera åt vänster
 Rotate right = Rotera åt höger
 Full screen = Helskärm
 triangles = trianglar
+Search options = Sökalternativ

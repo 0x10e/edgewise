@@ -985,3 +985,4 @@ Rotate left = Rotește la stânga
 Rotate right = Rotește la dreapta
 Full screen = Ecran complet
 triangles = de triunghiuri
+Search options = Opțiuni de căutare

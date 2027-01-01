@@ -987,3 +987,4 @@ Rotate left = Pööra vasakule
 Rotate right = Pööra paremale
 Full screen = Täisekraan
 triangles = kolmnurka
+Search options = Otsingusuvandid

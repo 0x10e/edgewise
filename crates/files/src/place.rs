@@ -43,6 +43,9 @@ fn aside() -> Option<(i32, i32)> {
 }
 /// Where the next window goes, and whether it fills the screen: where the last one was, a step beside one that is still there.
 pub fn last() -> (RECT, bool) {
+    if let Some(a) = again().filter(|a| a.place.right > a.place.left) {
+        return (a.place, a.big);
+    }
     if let Some((x, y)) = aside() {
         return (RECT { left: x, top: y, right: x + 1200, bottom: y + 700 }, false);
     }
@@ -83,17 +86,19 @@ pub fn work(x: i32, y: i32) -> RECT {
     }
 }
 pub fn remember(h: HWND) {
-    if aside().is_some() {
-        return;
+    if let Some((r, big)) = placed(h).filter(|_| aside().is_none()) {
+        let b: Vec<u8> = [r.left, r.top, r.right, r.bottom, big as i32].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let _ = util::reg_set_bytes(HKEY_CURRENT_USER, KEY, "place", &b);
     }
+}
+/// Where a window is when it does not fill the screen, and whether it does.
+fn placed(h: HWND) -> Option<(RECT, bool)> {
     unsafe {
         let mut r = RECT::default();
         let big = IsZoomed(h).as_bool();
         if big || IsIconic(h).as_bool() {
             let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
-            if GetWindowPlacement(h, &mut p).is_err() {
-                return;
-            }
+            GetWindowPlacement(h, &mut p).ok()?;
             // That counts from the work area.
             let w = work(p.rcNormalPosition.left, p.rcNormalPosition.top);
             let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -101,12 +106,58 @@ pub fn remember(h: HWND) {
             let (x, y) = (w.left - m.rcMonitor.left, w.top - m.rcMonitor.top);
             let n = p.rcNormalPosition;
             r = RECT { left: n.left + x, top: n.top + y, right: n.right + x, bottom: n.bottom + y };
-        } else if GetWindowRect(h, &mut r).is_err() {
-            return;
+        } else {
+            GetWindowRect(h, &mut r).ok()?;
         }
-        let b: Vec<u8> = [r.left, r.top, r.right, r.bottom, big as i32].iter().flat_map(|v| v.to_le_bytes()).collect();
-        let _ = util::reg_set_bytes(HKEY_CURRENT_USER, KEY, "place", &b);
+        Some((r, big))
     }
+}
+
+/// A window that was open when Windows was shut down.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Again {
+    pub place: RECT,
+    pub big: bool,
+    /// The tab that was open, and where each of them was.
+    pub at: usize,
+    pub tabs: Vec<String>,
+}
+impl Again {
+    fn write(&self) -> String {
+        let r = self.place;
+        let head = [r.left, r.top, r.right, r.bottom, self.big as i32, self.at as i32].map(|n| n.to_string()).join(",");
+        std::iter::once(&head).chain(&self.tabs).cloned().collect::<Vec<_>>().join("\n")
+    }
+    fn read(text: &str) -> Option<Again> {
+        let mut l = text.lines();
+        let n: Vec<i32> = l.next()?.split(',').filter_map(|n| n.parse().ok()).collect();
+        let [left, top, right, bottom, big, at] = n[..] else { return None };
+        Some(Again { place: RECT { left, top, right, bottom }, big: big != 0, at: at.max(0) as usize, tabs: l.map(String::from).collect() })
+    }
+}
+/// In front of the number of such a window.
+pub const AGAIN: &str = "/again,";
+const ONCE: &str = r"Software\Microsoft\Windows\CurrentVersion\RunOnce";
+static BACK: std::sync::OnceLock<Again> = std::sync::OnceLock::new();
+/// What this window was, if it is one that comes back.
+pub fn again() -> Option<Again> {
+    BACK.get().cloned()
+}
+/// Let this window come back after the next start, for those who have the File Explorer do that.
+pub fn keep_open(h: HWND, at: usize, tabs: &[String]) {
+    let on = util::reg_u32(HKEY_CURRENT_USER, ADVANCED, "PersistBrowsers") == Some(1);
+    let (Some((place, big)), Ok(own), true) = (placed(h), std::env::current_exe(), on) else { return };
+    let name = format!("again-{}", std::process::id());
+    // Windows runs only short commands at its start, so the folders are kept elsewhere.
+    let _ = util::reg_set_text(HKEY_CURRENT_USER, KEY, &name, &Again { place, big, at, tabs: tabs.to_vec() }.write());
+    let _ = util::reg_set_text(HKEY_CURRENT_USER, ONCE, &format!("Edgewise{name}"), &format!("\"{}\" {} {AGAIN}{}", own.display(), crate::OPTION, std::process::id()));
+}
+/// The folders of the window with this number, which is this one from now on. They come back once.
+pub fn come_back(id: &str) -> Vec<String> {
+    let name = format!("again-{id}");
+    let Some(a) = util::reg_text(HKEY_CURRENT_USER, KEY, &name).and_then(|t| Again::read(&t)) else { return vec![] };
+    util::reg_delete(HKEY_CURRENT_USER, KEY, &name);
+    BACK.get_or_init(|| a).tabs.clone()
 }
 
 /// An address as people type it: with variables, with quotes, or a drive without its stroke.
@@ -142,6 +193,12 @@ mod tests {
         }
         assert_eq!(expand(r#""D:\a b""#), r"D:\a b");
         assert!(expand("%windir%").to_lowercase().ends_with("windows"));
+    }
+    #[test]
+    fn a_window_is_written_down_and_read() {
+        let a = Again { place: RECT { left: -1900, top: 5, right: -700, bottom: 705 }, big: true, at: 1, tabs: vec![r"C:\a b".into(), "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}".into()] };
+        assert_eq!(Again::read(&a.write()), Some(a));
+        assert!(Again::read("").is_none() && Again::read("1,2,x").is_none());
     }
     #[test]
     fn programs_are_told_from_paths() {

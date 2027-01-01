@@ -982,3 +982,4 @@ Rotate left = Ruota a sinistra
 Rotate right = Ruota a destra
 Full screen = Schermo intero
 triangles = triangoli
+Search options = Opzioni di ricerca

@@ -989,3 +989,4 @@ Rotate left = Otočiť doľava
 Rotate right = Otočiť doprava
 Full screen = Celá obrazovka
 triangles = trojuholníkov
+Search options = Možnosti vyhľadávania

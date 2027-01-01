@@ -8,6 +8,7 @@ use crate::glide::{is, list_at, Glide};
 use crate::look::{sign, Look, Sign};
 use crate::menu::Menu;
 use crate::peek::{Peek, ASKS};
+use crate::sift::{all_kinds, Also, Sift, SIZES, WHEN};
 use crate::sizes::SIZED;
 use crate::stage::Stage;
 use crate::words::{bare, Words};
@@ -17,7 +18,7 @@ use smooth_motion::Motion;
 use smooth_platform::{image, util};
 use smooth_shapes::color::{rgb, Color};
 use smooth_shapes::{rect, Rect};
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::core::*;
@@ -75,6 +76,10 @@ enum Hit {
     Sort,
     View,
     Filter,
+    /// What the search leaves out.
+    Seek,
+    /// Back to the folder that was searched.
+    Ended,
     More,
     Details,
     /// Something that only what is selected, or this place, can do.
@@ -118,6 +123,9 @@ enum Do {
     GroupBy(Option<PROPERTYKEY>),
     GroupUpwards(bool),
     Only(Filter),
+    Sift(Sift),
+    Also(Also),
+    Indexed,
     Preview,
     Peek,
     Peeks,
@@ -201,6 +209,7 @@ pub struct Frame {
     warm: Cell<u32>,
     /// What the window was like before it filled the screen.
     full: Cell<Option<(WINDOWPLACEMENT, isize)>>,
+    kinds: OnceCell<Vec<(String, String)>>,
 }
 
 impl Frame {
@@ -273,6 +282,7 @@ impl Frame {
                 handed: Default::default(),
                 warm: Cell::new(0),
                 full: Cell::new(None),
+                kinds: OnceCell::new(),
             });
             SetWindowLongPtrW(h, GWLP_USERDATA, Rc::as_ptr(&f) as isize);
             f.dress();
@@ -289,7 +299,7 @@ impl Frame {
             for i in at {
                 f.add(i, false);
             }
-            f.show_tab(0);
+            f.show_tab(crate::place::again().map_or(0, |a| a.at));
             // When everything else is done.
             SetTimer(Some(h), 3, 5000, None);
             SetTimer(Some(h), 5, 1200, None);
@@ -478,7 +488,7 @@ impl Frame {
                 self.glide.stop();
                 self.change();
             }
-            *t.icon.borrow_mut() = t.b.place().and_then(|i| small_icon(&i));
+            *t.icon.borrow_mut() = t.b.place().map_or_else(found_icon, |i| small_icon(&i));
             self.counted();
             if n == self.at.get() {
                 self.named();
@@ -648,16 +658,22 @@ impl Frame {
         if way.is_empty() && typed != Some(Typed::Address) {
             // What was found is in no place.
             let mut q = address.inset(11.0, 0.0);
-            p.icon('\u{e721}', q.cut_left(20.0), 15.0, l.text);
-            q.cut_left(12.0);
-            p.text(&t.as_ref().map(|t| t.name.borrow().clone()).unwrap_or_default(), q, style(14.0, l.text, Align::Left));
+            p.icon('\u{e7f4}', q.cut_left(20.0), 15.0, l.text);
+            p.icon('\u{e76c}', rect(q.x + 5.0, q.y - 1.0, 30.0, q.h), 10.0, l.text);
+            q.cut_left(42.0);
+            p.text(&t.as_ref().map(|t| t.b.results(&self.words)).unwrap_or_default(), rect(q.x, q.y - 1.0, q.w, q.h), style(14.0, l.text, Align::Left));
         } else if typed != Some(Typed::Address) {
             self.draw_way(p, address, &way, spots, &l);
         }
         if typed != Some(Typed::Search) {
             let s = rect(search.x + 11.0, search.y - 1.0, search.w - 42.0, search.h);
             match t.as_ref().and_then(|t| t.b.asked()) {
-                Some(text) => p.text(&text, s, style(14.0, l.text, Align::Left)),
+                Some(text) => {
+                    p.text(&text, s, style(14.0, l.text, Align::Left));
+                    let at = p.measure(&text, 14.0, 400).ceil() + 12.0;
+                    let sift = self.sifted(&t.as_ref().map(|t| t.b.sift()).unwrap_or_default());
+                    p.text(&sift, rect(s.x + at, s.y, (s.w - at).max(0.0), s.h), style(12.0, l.dim, Align::Left));
+                }
                 None => {
                     let here = t.as_ref().map(|t| t.name.borrow().clone()).unwrap_or_default();
                     p.text(&self.words.frame(13830, "Search %1").replace("%1", &here), s, style(14.0, l.dim, Align::Left));
@@ -831,15 +847,24 @@ impl Frame {
             button(p, &mut x, s, "", false, on, h, spots);
         }
         bar(p, &mut x, 5.0);
-        let at_home = t.and_then(|t| t.b.place()).is_some_and(|i| home(&i)) || t.is_some_and(|t| t.b.asked().is_some());
+        let at_home = t.and_then(|t| t.b.place()).is_some_and(|i| home(&i));
+        let searches = t.is_some_and(|t| t.b.asked().is_some());
         let lines = if !at_home && t.and_then(|t| t.b.mode()).is_some_and(|m| m.0 == FVM_DETAILS) { Sign::Lines } else { Sign::View };
         // What does not fit any more is in the menu with the dots.
         let end = r.right() - 60.0 - 120.0;
-        for (s, text, h, on) in
-            [(Sign::Sort, tr("Sort").to_string(), Hit::Sort, can.sort), (lines, self.words.frame(49933, "View"), Hit::View, true), (Sign::Filter, self.words.frame(50290, "Filter"), Hit::Filter, true)]
-        {
-            if (h != Hit::Filter || at_home) && x + p.measure(&text, 12.0, 400) + 70.0 < end {
-                button(p, &mut x, s, &text, true, on, h, spots);
+        let mut all = vec![(Sign::Sort, tr("Sort").to_string(), Hit::Sort, can.sort), (lines, self.words.frame(49933, "View"), Hit::View, true)];
+        if searches {
+            all.push((Sign::Seek, tr("Search options").to_string(), Hit::Seek, true));
+            all.push((Sign::Ended, self.words.shell(37565, "Close search"), Hit::Ended, true));
+        } else if at_home {
+            all.push((Sign::Filter, self.words.frame(50290, "Filter"), Hit::Filter, true));
+        }
+        for (n, (s, text, h, on)) in all.into_iter().enumerate() {
+            if x + p.measure(&text, 12.0, 400) + 70.0 < end {
+                if n == 2 && searches {
+                    bar(p, &mut x, 5.0);
+                }
+                button(p, &mut x, s, &text, h != Hit::Ended, on, h, spots);
             }
         }
         for (i, (g, text, _)) in self.offers.borrow().iter().enumerate() {
@@ -1030,7 +1055,8 @@ impl Frame {
                         }
                     }
                     Hit::Details => self.carry_out(Do::Preview),
-                    Hit::Inside(_) | Hit::Hidden | Hit::New | Hit::Sort | Hit::View | Hit::Filter | Hit::More => self.menu(h, b),
+                    Hit::Ended => b.up(),
+                    Hit::Inside(_) | Hit::Hidden | Hit::New | Hit::Sort | Hit::View | Hit::Filter | Hit::Seek | Hit::More => self.menu(h, b),
                     _ => {}
                 }
             }
@@ -1174,6 +1200,42 @@ impl Frame {
                 all.extend(KINDS.iter().map(|(id, e)| Item::new(Icon::None, w.frame(*id, e[0]), Do::Only(e)).dot(now == *e)));
                 all
             }
+            Hit::Seek => {
+                let now = b.sift();
+                let with = |f: &dyn Fn(&mut Sift)| {
+                    let mut s = now.clone();
+                    f(&mut s);
+                    Do::Sift(s)
+                };
+                // What is chosen a second time does not count any more.
+                let when = WHEN.iter().map(|(t, id, or)| {
+                    let on = now.when == Some(*t);
+                    Item::new(Icon::None, w.props(*id, or), with(&|s| s.when = (!on).then_some(*t))).dot(on)
+                });
+                let kinds = self.kinds().iter().map(|(k, text)| {
+                    let on = now.kind.as_ref() == Some(k);
+                    Item::new(Icon::None, text, with(&|s| s.kind = (!on).then(|| k.clone()))).dot(on)
+                });
+                let sizes = SIZES.iter().enumerate().map(|(n, (_, _, id, or))| {
+                    let on = now.size == Some(n);
+                    Item::new(Icon::None, w.props(*id, or), with(&|s| s.size = (!on).then_some(n))).dot(on)
+                });
+                let also = |c, id, or, a: Also| Item::new(g(c), w.shell(id, or), Do::Also(a)).tick(a.on());
+                vec![
+                    Item::new(g('\u{f168}'), w.shell(37539, "All subfolders"), with(&|s| s.flat = false)).dot(!now.flat),
+                    Item::new(g('\u{e8b7}'), w.shell(37541, "Current folder"), with(&|s| s.flat = true)).dot(now.flat),
+                    Item::line(),
+                    Item::opens(g('\u{e787}'), w.shell(37545, "Date modified"), when.collect()),
+                    Item::opens(g('\u{e8a9}'), w.shell(37547, "Kind"), kinds.collect()),
+                    Item::opens(g('\u{eda2}'), w.shell(37549, "Size"), sizes.collect()),
+                    Item::line(),
+                    also('\u{e713}', 37559, "System files", Also::System),
+                    also('\u{f012}', 37561, "Zipped (compressed) folders", Also::Zips),
+                    also('\u{e8a5}', 37557, "File contents", Also::Contents),
+                    Item::line(),
+                    Item::new(g('\u{e773}'), w.shell(37535, "Change indexed locations"), Do::Indexed),
+                ]
+            }
             _ => {
                 let some = b.count(true) > 0;
                 // What had no room among the commands is here.
@@ -1204,6 +1266,18 @@ impl Frame {
                 all
             }
         }
+    }
+    /// The kinds of files, which Windows is only asked for once.
+    fn kinds(&self) -> &[(String, String)] {
+        self.kinds.get_or_init(all_kinds)
+    }
+    /// What the search leaves out, for the field it was typed into.
+    fn sifted(&self, s: &Sift) -> String {
+        let when = WHEN.iter().find(|w| s.when == Some(w.0)).map(|w| self.words.props(w.1, w.2));
+        let kind = s.kind.as_ref().and_then(|k| self.kinds().iter().find(|a| a.0 == *k)).map(|k| k.1.clone());
+        let size = s.size.map(|n| self.words.props(SIZES[n].2, SIZES[n].3));
+        let flat = s.flat.then(|| self.words.shell(37541, "Current folder"));
+        [flat, when, kind, size].into_iter().flatten().collect::<Vec<_>>().join(" · ")
     }
     fn menu(&self, h: Hit, b: &Browser) {
         self.hush();
@@ -1293,6 +1367,14 @@ impl Frame {
             Do::GroupBy(k) => b.group(k, b.grouped().is_none_or(|g| g.1)),
             Do::GroupUpwards(up) => b.group(b.grouped().map(|g| g.0), up),
             Do::Only(f) => b.filter(f),
+            Do::Sift(s) => b.set_sift(s),
+            Do::Also(a) => {
+                a.toggle();
+                b.refresh();
+            }
+            Do::Indexed => {
+                util::run(&util::system("rundll32.exe"), "shell32.dll,Control_RunDLL srchadmin.dll", false);
+            }
             Do::Preview | Do::Tree | Do::Panel => {
                 let (w, n) = match d {
                     Do::Tree => (&self.ways.tree, "tree"),
@@ -1824,6 +1906,12 @@ impl Frame {
                     drop(all);
                     let _ = DestroyWindow(self.h);
                 }
+                // Windows is about to close everything.
+                WM_ENDSESSION if w.0 != 0 => {
+                    let at = |t: &Rc<Tab>| t.b.place().or_else(|| t.b.over.borrow().clone()).map(|i| name(&i, SIGDN_DESKTOPABSOLUTEPARSING)).unwrap_or_default();
+                    let all: Vec<_> = self.tabs.borrow().iter().map(at).collect();
+                    crate::place::keep_open(self.h, self.at.get(), &all);
+                }
                 WM_DESTROY => PostQuitMessage(0),
                 _ => return None,
             }
@@ -1954,6 +2042,16 @@ fn small_icon(i: &IShellItem) -> Option<Rc<Bitmap>> {
         if n == 0 {
             return None;
         }
+        let p = image::from_hicon(s.hIcon);
+        let _ = DestroyIcon(s.hIcon);
+        p.map(|p| Bitmap::new(p.w, p.h, p.bgra))
+    }
+}
+/// The glass of Windows, for a tab that shows what was found.
+fn found_icon() -> Option<Rc<Bitmap>> {
+    unsafe {
+        let mut s = SHSTOCKICONINFO { cbSize: size_of::<SHSTOCKICONINFO>() as u32, ..Default::default() };
+        SHGetStockIconInfo(SIID_FIND, SHGSI_ICON | SHGSI_SMALLICON, &mut s).ok()?;
         let p = image::from_hicon(s.hIcon);
         let _ = DestroyIcon(s.hIcon);
         p.map(|p| Bitmap::new(p.w, p.h, p.bgra))

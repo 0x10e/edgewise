@@ -982,3 +982,4 @@ Rotate left = Obróć w lewo
 Rotate right = Obróć w prawo
 Full screen = Pełny ekran
 triangles = trójkątów
+Search options = Opcje wyszukiwania

@@ -991,3 +991,4 @@ Rotate left = Gira a l'esquerra
 Rotate right = Gira a la dreta
 Full screen = Pantalla completa
 triangles = triangles
+Search options = Opcions de cerca

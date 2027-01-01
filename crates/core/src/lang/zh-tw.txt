@@ -986,3 +986,4 @@ Rotate left = 向左旋轉
 Rotate right = 向右旋轉
 Full screen = 全螢幕
 triangles = 個三角形
+Search options = 搜尋選項

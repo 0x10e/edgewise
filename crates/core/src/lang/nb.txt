@@ -988,3 +988,4 @@ Rotate left = Roter mot venstre
 Rotate right = Roter mot høyre
 Full screen = Fullskjerm
 triangles = trekanter
+Search options = Søkealternativer

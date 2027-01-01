@@ -8,6 +8,10 @@ those who use Edgewise: what they will notice, in plain words.
 ### New
 
 - Files has what was still missing from the File Explorer: *Compact view*, *More...* under *Sort* and *Group by* for other columns, and *Redo*.
+- Searching in Files has the *Search options* of the File Explorer: the folder alone or all below it, when something was changed, what kind it is and how large,
+  and whether system files, zipped folders and what files say count too. Words are found in plain text and in the files of Word, Excel, PowerPoint and LibreOffice,
+  not in PDFs. A zipped folder is shown when something in it fits. *Close search* goes back to the folder.
+- Folder windows that were open come back after a restart, with their tabs, for those who have that switched on in the options of the File Explorer.
 
 ### Better
 

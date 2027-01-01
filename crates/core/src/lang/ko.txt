@@ -985,3 +985,4 @@ Rotate left = 왼쪽으로 회전
 Rotate right = 오른쪽으로 회전
 Full screen = 전체 화면
 triangles = 개의 삼각형
+Search options = 검색 옵션

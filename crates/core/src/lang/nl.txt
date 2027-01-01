@@ -988,3 +988,4 @@ Rotate left = Linksom draaien
 Rotate right = Rechtsom draaien
 Full screen = Volledig scherm
 triangles = driehoeken
+Search options = Zoekopties

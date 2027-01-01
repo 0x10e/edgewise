@@ -987,3 +987,4 @@ Rotate left = Sola döndür
 Rotate right = Sağa döndür
 Full screen = Tam ekran
 triangles = üçgen
+Search options = Arama seçenekleri

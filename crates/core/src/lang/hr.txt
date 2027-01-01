@@ -990,3 +990,4 @@ Rotate left = Zakreni ulijevo
 Rotate right = Zakreni udesno
 Full screen = Cijeli zaslon
 triangles = trokuta
+Search options = Mogućnosti pretraživanja
