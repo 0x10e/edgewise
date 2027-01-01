@@ -1,4 +1,4 @@
-# How Kenar works
+# How Edgewise works
 
 This is the map: what the parts are, which rules hold them together, and the reasons that cannot be read from the code.
 
@@ -20,6 +20,7 @@ shapes   colours, palettes, rectangles       ├ MIT or Apache-2.0, usable on th
 compose  glass, text, small moving parts     ┘
 core     settings, dates, search, parsers, which button belongs to which window
 platform windows, keys, sound, media, network, notifications, taskbar, tray
+files    the file window, a program of its own
 shell    state, views, input, and the loop that ties them together
 ```
 
@@ -275,9 +276,9 @@ goes, and a screenshot that nobody took flies back into the pill.
    one, programs that change the keyboard layout stop working. A property on each window says what was done and what it was like before.
 2. The guard process waits for the main one to end, for whatever reason, and puts it back. It is started by an intermediate process that ends at once,
    so it does not belong to the process tree of the main one and “End process tree” does not reach it.
-   If Explorer is down at that moment, the guard keeps trying for ten minutes. After a crash it starts Kenar again, but not when it
+   If Explorer is down at that moment, the guard keeps trying for ten minutes. After a crash it starts Edgewise again, but not when it
    crashed within a minute, and not after the third crash in a row with less than an hour between them. Then the taskbar stays with Windows.
-3. If both die, the next start (or `kenar --restore`) finds the file.
+3. If both die, the next start (or `edgewise --restore`) finds the file.
 4. The release does not go back up the stack after a panic, because the code for that made up a third of the program. A thread of ours ends where it
    stands, so one feature stops and the rest goes on; each thread needs a name for that. After a panic on the main one the files are still written and
    the taskbar is given back, then the program ends and the guard does its part (`panicked` in `shell/main.rs`).
@@ -350,7 +351,7 @@ reaches it), whether the pointer called it back, whether something of it is open
   leaving and coming back for every screenshot.
 - The space between an island and the edge belongs to the island. The pointer that called the bar is right there, so it already points at something,
   and the edge is easy to hit.
-- To notice windows that come close, Kenar listens to the end of every move, and to changes of place only from the thread of the window in
+- To notice windows that come close, Edgewise listens to the end of every move, and to changes of place only from the thread of the window in
   front: listened to globally, they are reported for everything that moves, the pointer included. A look every two seconds catches the rest,
   or every 30 seconds while the screen is off or locked.
 
@@ -427,12 +428,12 @@ wheel is a step there, and so is a whole swipe on a touchpad (`core/wheel.rs`).
 
 ## Notification-area icons
 
-Programs send their icons to the window of class `Shell_TrayWnd`. Kenar has one of the same name in front of Explorer's, reads each request, and
-passes it on unchanged, so Explorer stays up to date and takes over without a gap when Kenar ends. The layout of those requests is
+Programs send their icons to the window of class `Shell_TrayWnd`. Edgewise has one of the same name in front of Explorer's, reads each request, and
+passes it on unchanged, so Explorer stays up to date and takes over without a gap when Edgewise ends. The layout of those requests is
 not documented by Microsoft; the notes of the [ManagedShell](https://github.com/cairoshell/ManagedShell) project (Apache-2.0) were the source.
 The parser accepts any bytes without panicking.
 
-What was running before Kenar has sent its icon to Explorer already. Kenar asks for it as Explorer does after a restart, with `TaskbarCreated`: everybody
+What was running before Edgewise has sent its icon to Explorer already. Edgewise asks for it as Explorer does after a restart, with `TaskbarCreated`: everybody
 at the start, then those without an icon after 3, 12 and 40 seconds, again whenever Explorer's window was in front of ours for a moment, and when somebody opens the
 panel with the icons. No window is asked more than eight times, so all of this comes to an end. A change to an icon we never heard of, which Explorer accepts, brings the icon too if it says enough.
 
@@ -448,9 +449,9 @@ that screen go right below it. A window the taskbar would show does not have tha
 ## Badges
 
 `ITaskbarList3` in a program looks for the property `TaskbandHWND` on the taskbar and sends what it is told to the window in it, Explorer's list
-of tasks. Ours carries a small window of our own there, `KenarTasks`, which looks at the badges and passes everything on, so Explorer has them too. Explorer's
-taskbar gets the same property, since some versions of Windows keep it in front of ours. What was there is noted next to it and comes back when Kenar
-ends, and with `taskbar::restore` after a crash; without the noted window nothing is touched. A program that asked before Kenar was there keeps
+of tasks. Ours carries a small window of our own there, `EdgewiseTasks`, which looks at the badges and passes everything on, so Explorer has them too. Explorer's
+taskbar gets the same property, since some versions of Windows keep it in front of ours. What was there is noted next to it and comes back when Edgewise
+ends, and with `taskbar::restore` after a crash; without the noted window nothing is touched. A program that asked before Edgewise was there keeps
 talking to Explorer until it is started again. How far a program is with something, such as Explorer with a copy, comes the same way.
 
 The numbers of apps from the Store are not sent to any window. They are in the database that notifications are read from, and `badges.rs` waits for
@@ -464,11 +465,43 @@ only match what was typed right. `core/habits.rs` lifts what was chosen before f
 
 Pages of the settings and tools of Windows are one short table in `shell/search.rs`, with more words for each in every language. Windows keeps a
 longer list for its own search, but it took 17 seconds to read the first time and is full of things this computer does not have.
-Files come from the index of Windows. If wanted, they come from Everything instead while that program runs: it is asked with a message to its window and
+Files come from the index of Edgewise, then from that of Windows, which also knows what is in them. If wanted, they come from Everything instead while that program runs: it is asked with a message to its window and
 answers with one (`platform/files/everything.rs`). We never start it, and when it does not answer, the index does.
 
 Shortcuts on the desktop count as apps when they start a program and the Start menu does not have it. The names of files that programs keep for
 themselves, such as `node_modules`, are left out.
+
+## The file window
+
+`edgewise --files` is a program of its own (`crates/files`), so the bar stays as light as it was, and a file window that fails takes nothing with it.
+
+The list of files is the real one: Windows lets programs host the folder view of Explorer (`IExplorerBrowser`), with its menus, its dragging, its pictures
+and the additions of other programs. Edgewise draws what is around it: tabs, address, tools, the tree and the line below. So everything done to files is
+done by Windows, and can be undone with Ctrl+Z as always. Names come from the texts of Windows, in its language (`words.rs`).
+
+- **Sizes of folders** (`sizes.rs`). The column *Size* gets an item for each folder whose values are those of Windows with a size added. The number comes from
+  the index at once, and is then counted again in a thread that only gets what nobody else wants of the processor and the drive. It stops when the folder is
+  left. Nothing is counted on a network or in a cloud, where it would mean to download.
+- **Search** (`search.rs`). The answers of the index are there at once; then the folders themselves are looked through, as the index may be a day old.
+- The dark list needs a word in the property bag of the view (`RibbonVisible`): without it Windows draws results white, as it does in old programs.
+
+### In place of File Explorer
+
+`shell/install.rs` writes three commands under `HKEY_CURRENT_USER\Software\Classes`: *open* and *explore* of `Folder`, and the one Win+E runs. They belong to this
+user, stand in front of those of Windows without changing them, and are removed when it is switched off or uninstalled.
+
+`explorer.exe` keeps running without a window, and it stays the shell in the registry. The desktop, notifications, the icons of running programs and apps from
+the Store all live in it. If Edgewise were missing one day, a computer without it would start with an empty screen.
+
+## The index
+
+`platform/files/index.rs` writes the name of every file and the size of every folder into one file for each drive, and searches it in place. 1.3 million names
+take 42 MB on the disk, and next to nothing in memory, as Windows maps the file. A search takes a few milliseconds.
+
+It is written by a process that runs once a day, a few minutes after the start, in the background mode of Windows: it gets the processor, the drive and
+the memory only while nobody else wants them, waits while the computer runs on its battery, and ends when it is done. The new file replaces the old one,
+so there is never more than one for each drive. What was made since then is found by looking through the folders, and programs that were installed are
+known to the search at once, as those come from Windows. Only names and sizes are written down, they never leave the computer, and uninstalling deletes them.
 
 ## What Windows knows about apps
 
@@ -495,9 +528,9 @@ colour of the text. A service without one has its first letter. Where its progra
 
 Claude Code and Codex can be asked for the numbers of right now (`shell/ask.rs`, two switches, both off at first). Codex is asked through the server it brings
 for editors, `codex app-server`. Claude Code is asked `/usage`, which it answers by itself, with `--safe-mode` so that hooks and plugins stay out of it; if the
-answer ever says that it cost something, it is not asked again until Kenar starts anew. Both only while somebody can see the numbers: at most every ten minutes while the panel is open, every
+answer ever says that it cost something, it is not asked again until Edgewise starts anew. Both only while somebody can see the numbers: at most every ten minutes while the panel is open, every
 thirty while they are only on the bar, and not when a file has newer ones. `platform/ask.rs` starts them without a window and gives them thirty seconds. They
-live in a job that ends them with everything they started. Neither the keys they sign in with nor the addresses they call are any business of Kenar: a service that has no such
+live in a job that ends them with everything they started. Neither the keys they sign in with nor the addresses they call are any business of Edgewise: a service that has no such
 command, or whose terms do not allow another program to start it, is left out.
 
 The agents of T3 Code come from its database, `userdata/statev2.sqlite`. It is opened read-only and only for the length of one query (3 ms on a
@@ -531,7 +564,7 @@ screen is only asked when there is something to tell (`platform/privacy.rs`): Wi
 take the picture through it. Those that take it from the graphics card go unnoticed.
 
 All banners of Windows share one window. To hide them, it is moved below the screens each time it shows (`platform/wins.rs`). Windows gives it a new
-place for the next one, so there is nothing to undo, however Kenar ends. A banner with something to answer keeps its place, and so does one that no
+place for the next one, so there is nothing to undo, however Edgewise ends. A banner with something to answer keeps its place, and so does one that no
 new notification explains.
 
 ## Calendars
@@ -574,16 +607,16 @@ the network island nothing, as the numbers of another connection would only misl
 
 The list of programs in a panel comes from one answer of Windows about all processes, also those that nobody may open, such as the virus scanner.
 `core/stats.rs` counts each to the app it works for, going from parent to parent. A window of its own makes it an app, and so does being started by the
-desktop, by a service or by Kenar. The number of a process that ended is given to a new one, so a parent has to be older than its child.
+desktop, by a service or by Edgewise. The number of a process that ended is given to a new one, so a parent has to be older than its child.
 
 A click on one of them offers to end it, after a question. By then the list may be old, so a process is ended only if its number still belongs to the one
-that was started at that moment, and never if Windows cannot go on without it. Neither the desktop nor Kenar can be ended there, nor what belongs to
+that was started at that moment, and never if Windows cannot go on without it. Neither the desktop nor Edgewise can be ended there, nor what belongs to
 Windows, unless it has a window.
 
-*Clean memory* (`platform/memory.rs`) empties the working sets of all programs of whoever is signed in, but not of Kenar, which would stutter at the next
+*Clean memory* (`platform/memory.rs`) empties the working sets of all programs of whoever is signed in, but not of Edgewise, which would stutter at the next
 touch. Windows keeps what they had in its list of pages for later, so nothing is lost, and a program that wants a page again gets it from there or from
 the page file. The number shown is how much more Windows calls available half a second later. The shield does the same to Windows and its services, and
-empties the cache of files and the pages kept with the lowest priority. That needs an administrator, so Kenar starts itself once more with
+empties the cache of files and the pages kept with the lowest priority. That needs an administrator, so Edgewise starts itself once more with
 `--free-memory`, which does only that and ends; the bar never has those rights. The rest of the pages kept for later stays: it counts as available
 already, and without it everything would start slower. Nothing is ever cleaned without a click.
 
@@ -593,34 +626,40 @@ Windows has a list of apps and a list of uninstallers, and nothing that ties one
 version, the program the entry shows as its icon, and the folder. A folder that holds several entries proves nothing, and two entries that fit equally
 well are none. Then, and for everything without an entry, the menu leads to *Installed apps* in the settings of Windows.
 
-Packages are removed by Windows directly, games by Steam, and the rest by their own uninstaller. Quite a few of those ask nothing, so Kenar does, and
+Packages are removed by Windows directly, games by Steam, and the rest by their own uninstaller. Quite a few of those ask nothing, so Edgewise does, and
 names what the entry says: “Git”, not the “Git Bash” that was clicked. As uninstallers copy themselves elsewhere and end at once, the end of the
 process means nothing. An app counts as gone when its entry is, and only then do its pins go.
 
+## Installing
+
+`setup/edgewise.iss` is a window around `edgewise --install`: it asks what is wanted, runs that, and leaves nothing of its own behind. So there is one way to
+install and one to remove, whoever starts it. `replace` ends an earlier Smooth, puts it into the recycle bin, removes what started it, and moves its
+settings and lists over.
+
 ## Updating
 
-`shell/update.rs` does it, `core/release.rs` reads what GitHub says. Kenar looks for a new version 40 seconds after it starts and every six hours, and tells about each
+`shell/update.rs` does it, `core/release.rs` reads what GitHub says. Edgewise looks for a new version 40 seconds after it starts and every six hours, and tells about each
 version once. It never installs anything by itself.
 
-A release counts if it is neither a draft nor a preview, its number is higher, and it has a file `kenar.exe` in this repository with a
-SHA-256 sum. A program built for ARM64 looks for `kenar-arm64.exe` instead, so neither takes the file of the other. The sum is the one GitHub works
+A release counts if it is neither a draft nor a preview, its number is higher, and it has a file `edgewise.exe` in this repository with a
+SHA-256 sum. A program built for ARM64 looks for `edgewise-arm64.exe` instead, so neither takes the file of the other. The sum is the one GitHub works
 out for every uploaded file, and nothing is run before it matches. It guards against a broken download, not against somebody who can publish releases
 here; that would take a signature.
 
 A running program cannot be overwritten, but it can be renamed. So:
 
-1. The download goes next to the program as `kenar.new.exe`, and has to answer `--version` with `Kenar x.y.z`, the version it was announced as.
+1. The download goes next to the program as `edgewise.new.exe`, and has to answer `--version` with `Edgewise x.y.z`, the version it was announced as.
    A file for another processor, or one that a virus scanner took away, fails here, while nothing has changed yet.
-2. The program is renamed to `kenar.old.exe`, the new one to `kenar.exe`.
-3. `kenar.old.exe --handover` waits for the running copy to end, starts the new one and watches it for 20 seconds. If it ends badly or has no
+2. The program is renamed to `edgewise.old.exe`, the new one to `edgewise.exe`.
+3. `edgewise.old.exe --handover` waits for the running copy to end, starts the new one and watches it for 20 seconds. If it ends badly or has no
    windows by then, the names are changed back, the old version starts, and says what happened.
-4. The new copy deletes `kenar.old.exe` once that is over.
+4. The new copy deletes `edgewise.old.exe` once that is over.
 
 So two things have to stay as they are, because older versions rely on them: the name of the file in a release, and the answer to `--version`.
 
 ## Files
 
-In `%LOCALAPPDATA%\Kenar` (or the folder in `KENAR_HOME`):
+In `%LOCALAPPDATA%\Edgewise` (or the folder in `EDGEWISE_HOME`):
 
 | | |
 |---|---|
@@ -628,6 +667,7 @@ In `%LOCALAPPDATA%\Kenar` (or the folder in `KENAR_HOME`):
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data; `stash.json` is sealed |
 | `habits.json` | what was chosen in the search for which letters: the last 400, only apps, tools and pages of the settings |
 | `stash` | the pictures that were copied |
+| `index` | the names of files and the sizes of folders, one file for each drive |
 | `taskbar.txt` | there only while the taskbar is hidden |
 | `timer.json` | there only during an update: the timer that was running |
 | `update.json` | which version ran last, and which one you have been told about |
@@ -638,13 +678,14 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 ## Trying things
 
-- `kenar --try` starts beside the taskbar and takes no keys.
-- `kenar --render <view> out.png [light] [pl|ru] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
+- `edgewise --try` starts beside the taskbar and takes no keys.
+- `edgewise --render <view> out.png [light] [pl|ru] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
   `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `search`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `update`, `updating`…
-- `kenar --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
+- `edgewise --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
-- `KENAR_HOME` is the data folder. Two copies with different folders can run at once.
-- `KENAR_SCREEN=1` uses that monitor only, counted from 0; `1,2` uses both. `KENAR_TEST=1` is for automatic checks: the program takes neither the focus nor the clipboard.
+- `EDGEWISE_HOME` is the data folder. Two copies with different folders can run at once.
+- `EDGEWISE_LANG=en-US` shows the file window in that language, if Windows has the texts for it.
+- `EDGEWISE_SCREEN=1` uses that monitor only, counted from 0; `1,2` uses both. `EDGEWISE_TEST=1` is for automatic checks: the program takes neither the focus nor the clipboard.
 - `cargo run -p smooth-platform --example probe -- <part>` prints what the platform layer sees.
 
 ## Left out on purpose

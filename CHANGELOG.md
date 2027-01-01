@@ -1,14 +1,22 @@
 # Changes
 
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
-those who use Kenar: what they will notice, in plain words.
+those who use Edgewise: what they will notice, in plain words.
 
-## Unreleased
+## 0.8.0
 
-### 2027-01-01
+### New
 
-- Smooth is now Kenar, with a new logo. It keeps its settings in `%LOCALAPPDATA%\Kenar`, and looks for new versions in its own place and no longer
-  in that of Smooth. To take your settings along, write them into a file under *Settings → Privacy* in Smooth and read that file in Kenar.
+- Smooth is now Edgewise, with a new logo. It keeps its settings in `%LOCALAPPDATA%\Edgewise`, and looks for new versions in its own place and no longer
+  in that of Smooth.
+- There is a setup, `edgewise-setup.exe`. It asks what Edgewise should do, and can remove an earlier Smooth and keep its settings.
+- Files: a window like that of the File Explorer, with tabs, that also shows the sizes of folders. *Settings → General → Replace File Explorer* opens
+  folders and Win+E there, and can be switched off again at any time.
+- An index of file names on this PC, made once a day in the background, answers searches within milliseconds, in the window with files and in Start.
+  The one of the day before is deleted.
+
+### Better
+
 - It looks more like a part of Windows 11. Islands, panels, tiles and buttons have the corners of a squircle instead of being capsules.
 - The glass has the neutral greys of Windows, a thin even border and a softer shadow, and lets less of the colours behind it through.
 - Sliders are a thin line with a round thumb, as in Windows.

@@ -338,6 +338,10 @@ pub(crate) fn letters() -> Vec<(char, u32)> {
     letters.map(|l| (l, unsafe { GetDriveTypeW(&HSTRING::from(format!("{l}:\\"))) })).collect()
 }
 /// The letters of the disks that are built in, or behave like it.
+/// The drives that are built in.
+pub fn drives() -> Vec<char> {
+    fixed()
+}
 pub(crate) fn fixed() -> Vec<char> {
     letters().into_iter().filter(|l| l.1 == FIXED).map(|l| l.0).collect()
 }

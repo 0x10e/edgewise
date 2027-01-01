@@ -54,9 +54,9 @@ pub fn take(p: PWSTR) -> String {
     }
 }
 
-/// `%LOCALAPPDATA%\Kenar`, or `KENAR_HOME` for tests and portable use.
+/// `%LOCALAPPDATA%\Edgewise`, or `EDGEWISE_HOME` for tests and portable use.
 pub fn data_dir() -> PathBuf {
-    if let Some(p) = std::env::var_os("KENAR_HOME") {
+    if let Some(p) = std::env::var_os("EDGEWISE_HOME") {
         return p.into();
     }
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
@@ -418,6 +418,9 @@ pub fn monitor_at(x: i32, y: i32) -> isize {
 
 /// Open anything the shell can open: a path, a link, `ms-settings:` pages.
 pub fn open(target: &str) -> bool {
+    if let Some(own) = (target == explorer()).then(own_files).flatten() {
+        return run(&own, FILES, false);
+    }
     run(target, "", false)
 }
 /// The window of ours that is in front. Asked for an administrator without one, Windows takes it for something in the background,
@@ -450,10 +453,21 @@ pub fn explorer() -> String {
     unsafe { GetSystemWindowsDirectoryW(Some(&mut b)) };
     format!("{}\\explorer.exe", text(&b))
 }
+/// How our own program is told to be a file window.
+pub const FILES: &str = "--files";
+/// The commands behind folders. What the user has under these comes before what Windows has.
+pub const FOLDERS: [&str; 2] = [r"Software\Classes\Folder\shell\open\command", r"Software\Classes\Folder\shell\explore\command"];
+/// Our own program, if folders open in it in place of Explorer.
+pub fn own_files() -> Option<String> {
+    let line = reg_text(HKEY_CURRENT_USER, FOLDERS[0], "")?;
+    let there = |p: &str| Path::new(p).is_file();
+    let (program, rest) = smooth_core::removal::split(&line, there);
+    (rest.contains(FILES) && there(&program)).then_some(program)
+}
 /// What Win+E opens: Explorer, or the folder of the user where another program has put itself in charge of folders.
 pub fn files() -> String {
     let taken = |class: &str| reg_text(HKEY_CLASSES_ROOT, &format!(r"{class}\shell\open\command"), "").is_some_and(|c| !by_explorer(&c));
-    let home = std::env::var("USERPROFILE").ok().filter(|p| Path::new(p).is_dir());
+    let home = std::env::var("USERPROFILE").ok().filter(|p| Path::new(p).is_dir() && own_files().is_none());
     home.filter(|_| taken("Folder") || taken("Directory")).unwrap_or_else(explorer)
 }
 fn by_explorer(command: &str) -> bool {
@@ -462,7 +476,11 @@ fn by_explorer(command: &str) -> bool {
 }
 /// Show a file selected in its folder.
 pub fn reveal(path: &str) {
-    run(&explorer(), &format!("/select,\"{path}\""), false);
+    let select = format!("/select,\"{path}\"");
+    match own_files() {
+        Some(own) => run(&own, &format!("{FILES} {select}"), false),
+        None => run(&explorer(), &select, false),
+    };
 }
 
 /// Windows asks before it does this, and says so when it did not work. Blocks, as `recycle` does.

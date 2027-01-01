@@ -723,6 +723,13 @@ impl App {
                 self.st.autostart = crate::install::autostart();
                 self.dirty |= topic::VIEW;
             }
+            Act::Explorer(on) => {
+                if let Err(e) = crate::install::set_explorer(on) {
+                    self.say(tr("That did not work"), &e.message());
+                }
+                self.st.explorer = crate::install::explorer();
+                self.dirty |= topic::VIEW;
+            }
             Act::Install => {
                 if let Err(e) = crate::install::begin() {
                     self.say(tr("That did not work"), &e.message());

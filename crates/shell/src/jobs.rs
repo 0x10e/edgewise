@@ -440,12 +440,20 @@ pub fn files(link: &Link, query: String, everything: bool) {
             }
             return;
         }
-        let mut hits = os::files::search(&query, MAX).unwrap_or_default();
-        if current() {
+        // Our own index answers at once, and that of Windows knows what has come since.
+        let mut hits = os::files::indexed(&query, MAX).unwrap_or_default();
+        if !hits.is_empty() && current() {
+            link.send(Msg::Files(query.clone(), hits.clone()));
+        }
+        if hits.len() < MAX && current() {
+            let more = os::files::search(&query, MAX).unwrap_or_default();
+            hits.extend(more.into_iter().filter(|m| !hits.iter().any(|h| h.path.eq_ignore_ascii_case(&m.path))).collect::<Vec<_>>());
+            hits.truncate(MAX);
             link.send(Msg::Files(query.clone(), hits.clone()));
         }
         if hits.len() < MAX && current() {
             let more = os::files::elsewhere(&query, MAX - hits.len());
+            let more: Vec<_> = more.into_iter().filter(|m| !hits.iter().any(|h| h.path.eq_ignore_ascii_case(&m.path))).collect();
             if !more.is_empty() && current() {
                 hits.extend(more);
                 link.send(Msg::Files(query, hits));

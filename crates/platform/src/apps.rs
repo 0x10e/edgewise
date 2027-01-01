@@ -564,6 +564,9 @@ pub fn launch(id: &str, admin: bool) -> bool {
         return crate::util::open(id);
     }
     let direct = id.contains(":\\");
+    if id == EXPLORER && !admin && crate::util::own_files().is_some() {
+        return crate::util::open(&crate::util::explorer());
+    }
     if admin && !direct {
         // Only a real program can be started as administrator.
         let (target, args) = behind(id);
@@ -705,7 +708,7 @@ fn start_layout() -> Option<String> {
     let path = std::env::temp_dir().join(format!("smooth-{}-start.json", std::process::id()));
     let mut c = Command::new(crate::util::system(r"WindowsPowerShell\v1.0\powershell.exe"));
     // The path is not a part of the command, so nothing in it can be taken for one.
-    c.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Export-StartLayout -Path $env:KENAR_LAYOUT"]).env("KENAR_LAYOUT", &path);
+    c.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Export-StartLayout -Path $env:EDGEWISE_LAYOUT"]).env("EDGEWISE_LAYOUT", &path);
     let c = c.creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     let mut p = c.spawn().ok()?;
     for _ in 0..200 {
@@ -907,7 +910,7 @@ mod tests {
             assert_eq!(class(s), None, "{s}");
         }
         assert_eq!(listener(""), None);
-        assert_eq!(listener("Kenar.No.Such.App"), None);
+        assert_eq!(listener("Edgewise.No.Such.App"), None);
     }
     #[test]
     fn a_shortcut_with_arguments_does_not_own_the_program() {

@@ -8,13 +8,14 @@ authors.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "kenar"
+name = "edgewise"
 path = "src/main.rs"
 
 [dependencies]
 smooth-core.workspace = true
 smooth-motion.workspace = true
 smooth-compose.workspace = true
+smooth-files.workspace = true
 smooth-platform.workspace = true
 serde_json.workspace = true
 windows.workspace = true

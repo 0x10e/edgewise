@@ -24,17 +24,21 @@ mod update;
 mod views;
 mod win;
 
+use smooth_platform::files::index;
 use smooth_platform::{memory, taskbar, util};
 use std::time::{Duration, Instant};
 use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
 use windows::Win32::UI::HiDpi::*;
 
-const HELP: &str = "kenar [option]
+const HELP: &str = "edgewise [option]
   (nothing)     start, or open the settings of the running copy
   --try         start beside the Windows taskbar: nothing is hidden, no keys are taken
   --quit        end the running copy
+  --files       show a folder, or several in tabs
   --restore     bring the Windows taskbar back
-  --install     copy to your programs, with a shortcut
+  --install     copy to your programs, with a shortcut. After it, if wanted:
+                explorer (folders open here), autostart (start with Windows),
+                replace (remove an earlier Smooth and take over its settings)
   --uninstall   remove that copy
   --version";
 
@@ -75,9 +79,11 @@ fn main() {
                 guard::ended(pid, Duration::from_secs(10));
             }
         }
-        "--install" => end(install::install()),
+        "--install" => end(install::install(&args[1..])),
         "--uninstall" => end(install::uninstall()),
         "--claude-statusline" => install::claude_line(),
+        smooth_files::OPTION => end(smooth_files::run(&args[1..])),
+        index::OPTION => index::write_due(),
         memory::OPTION => std::process::exit(!memory::from_all() as i32),
         "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
         "--help" | "-h" | "/?" => println!("{HELP}"),
@@ -98,14 +104,14 @@ fn run(trial: bool) {
         std::thread::sleep(Duration::from_millis(50));
     }
     let var = |k: &str| std::env::var(k).ok();
-    let screens = var("KENAR_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
-    let how = app::Run { trial, hands_off: var("KENAR_TEST").is_some(), screens };
+    let screens = var("EDGEWISE_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
+    let how = app::Run { trial, hands_off: var("EDGEWISE_TEST").is_some(), screens };
     if !trial {
         // A copy that did not end properly may have left the taskbar hidden.
         taskbar::give_back(PATIENCE);
         guard::start();
         if !how.hands_off {
-            install::mend_autostart();
+            install::mend();
         }
     }
     let before = std::panic::take_hook();

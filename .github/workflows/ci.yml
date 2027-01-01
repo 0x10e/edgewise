@@ -44,11 +44,16 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup update stable --no-self-update && rustup default stable
       - run: cargo build --release --locked -p smooth-shell
-      - run: target\release\kenar.exe --version
+      - run: target\release\edgewise.exe --version
       - name: It starts on a fresh Windows, without the Visual C++ runtime
         shell: bash
-        run: "! grep -aqi vcruntime140 target/release/kenar.exe"
+        run: "! grep -aqi vcruntime140 target/release/edgewise.exe"
+      - uses: ./.github/actions/setup
+        with:
+          name: edgewise-setup-${{ matrix.arch }}.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: kenar-${{ matrix.arch }}
-          path: target/release/kenar.exe
+          name: edgewise-${{ matrix.arch }}
+          path: |
+            target/release/edgewise.exe
+            target/setup/*.exe

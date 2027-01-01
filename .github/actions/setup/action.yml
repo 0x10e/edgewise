@@ -1,0 +1,24 @@
+name: setup
+description: Packs target/release/edgewise.exe into a setup
+inputs:
+  name:
+    description: The file name of the setup
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      env:
+        NAME: ${{ inputs.name }}
+        # The sum of version 7.1.1, as others could put another file there.
+        SUM: 116CC1548C861F2F9BB9AEF9B3017ED834E49804B6435853A8B6BA2E8F76BA67
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $zip = "$env:RUNNER_TEMP\inno.zip"
+        Invoke-WebRequest https://www.nuget.org/api/v2/package/Tools.InnoSetup/7.1.1 -OutFile $zip
+        if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:SUM) { throw 'not the Inno Setup that was expected' }
+        Expand-Archive $zip "$env:RUNNER_TEMP\inno"
+        $version = (Select-String '^version = "(.+)"' Cargo.toml | Select-Object -First 1).Matches.Groups[1].Value
+        $base = [IO.Path]::GetFileNameWithoutExtension($env:NAME)
+        & "$env:RUNNER_TEMP\inno\tools\ISCC.exe" /Qp "/DVersion=$version" '/DSource=..\target\release\edgewise.exe' "/DName=$base" setup\edgewise.iss
+        if ($LASTEXITCODE) { throw 'the setup was not made' }

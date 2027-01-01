@@ -1,4 +1,4 @@
-// Draws the icon of the program: `node icon.js kenar.ico [logo.png]`. A squircle, `|x|⁴ + |y|⁴ = 1`, that stands for a screen, with
+// Draws the icon of the program: `node icon.js edgewise.ico [logo.png]`. A squircle, `|x|⁴ + |y|⁴ = 1`, that stands for a screen, with
 // the bar at its lower edge. `ui::mark` draws the same inside the program.
 const fs = require("fs"), zlib = require("zlib");
 

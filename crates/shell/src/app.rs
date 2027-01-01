@@ -58,6 +58,8 @@ fn measure_every(on_bar: bool, opened: bool, calm: bool, looks: u32) -> Option<u
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
     Minute,
+    /// The index of files may be a day old.
+    Index,
     Second,
     /// The next second on the clock of the bar.
     Clock,
@@ -453,6 +455,7 @@ impl App {
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
+        st.explorer = crate::install::explorer();
         st.installed = crate::install::installed();
         media::quiet(&st.cfg.pill.quiet);
         let to = Services {
@@ -1129,6 +1132,10 @@ impl App {
             }
             Tick::Clean if self.st.update.busy() => {}
             Tick::Clean => crate::update::clean(),
+            Tick::Index => {
+                util::thread("index", smooth_platform::files::index::refresh);
+                self.after(Tick::Index, 3 * 60 * 60_000);
+            }
             Tick::Save => self.save(),
             Tick::Reread => self.reread(),
             Tick::Restyle => self.restyle(),
@@ -1949,7 +1956,7 @@ impl App {
             Msg::ChosenTool(t, path) => self.set(move |c| *c.tools.slot(t) = path.clone()),
             Msg::Kept(Ok(())) => self.say(tr("The settings are saved"), ""),
             Msg::Kept(Err(e)) => self.say(tr("That did not work"), &e),
-            Msg::Loaded(None) => self.say(tr("That did not work"), tr("This file does not hold settings of Kenar")),
+            Msg::Loaded(None) => self.say(tr("That did not work"), tr("This file does not hold settings of Edgewise")),
             Msg::Loaded(Some(new)) => {
                 // Which programs start is not for a file to say that may come from somebody else.
                 self.set(|c| {
@@ -2858,6 +2865,7 @@ impl App {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
+                self.st.explorer = crate::install::explorer();
                 self.st.claude_ready = crate::install::claude_ready();
             }
             _ => {}
@@ -3382,10 +3390,13 @@ impl App {
         self.after(Tick::Update, if news == Some(News::Updated) { 1000 } else { 40_000 });
         // By then the old copy has seen that this one is well.
         self.after(Tick::Clean, 40_000);
+        if !self.run.hands_off {
+            self.after(Tick::Index, 5 * 60_000);
+        }
         let own = own.to_string();
         match news {
-            Some(News::Updated) => self.say_update(&tr("Kenar is now {}").replace("{}", &own), tr("Click to see what is new")),
-            Some(News::Failed(v)) => self.say_update(&tr("Kenar {} did not start").replace("{}", &v), &tr("So this is {} again").replace("{}", &own)),
+            Some(News::Updated) => self.say_update(&tr("Edgewise is now {}").replace("{}", &own), tr("Click to see what is new")),
+            Some(News::Failed(v)) => self.say_update(&tr("Edgewise {} did not start").replace("{}", &v), &tr("So this is {} again").replace("{}", &own)),
             None => {}
         }
     }
@@ -3434,7 +3445,7 @@ impl App {
             if looking {
                 return;
             }
-            self.say_update(&tr("Kenar {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
+            self.say_update(&tr("Edgewise {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
         }
     }
     /// Written down at once, so that it goes on after an update, a restart of Windows or a crash.
@@ -3747,10 +3758,10 @@ impl App {
     }
 }
 
-/// Whether Kenar should step aside for a game.
+/// Whether Edgewise should step aside for a game.
 /// While already stepped aside, keep hands off as long as a native Windows shell overlay (Start
 /// menu, Search, Task View) holds foreground focus so a second `Win` press closes the native menu
-/// instead of opening Kenar's bar and Start menu underneath it.
+/// instead of opening Edgewise's bar and Start menu underneath it.
 fn step_aside_game(enabled: bool, was_game: bool, covered: bool, front_is_game: bool, front_is_shell_overlay: bool) -> bool {
     enabled && (covered && front_is_game || was_game && front_is_shell_overlay)
 }

@@ -1,5 +1,6 @@
-//! Finding files through an index that is there already. Nothing is indexed here.
+//! Finding files through an index: one that is there already, or the one in [`index`].
 mod everything;
+pub mod index;
 pub use everything::search as everything;
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -50,6 +51,25 @@ pub struct Hit {
 pub fn search(query: &str, max: usize) -> Result<Vec<Hit>> {
     let Some((home, names)) = home().zip(names(query)) else { return Ok(vec![]) };
     find(&home, &names, max)
+}
+/// What our own index knows, the best first: first what the user has, then everything else on this computer. `None` while there is none.
+pub fn indexed(query: &str, max: usize) -> Option<Vec<Hit>> {
+    let q = index::Query::new(query)?;
+    let drives: Vec<_> = crate::stats::fixed().into_iter().filter_map(|d| Some((d, index::Index::of(d)?))).collect();
+    let home = home()?;
+    let begins = |d: char| home.chars().next().is_some_and(|h| h.eq_ignore_ascii_case(&d));
+    let mut out: Vec<Hit> = vec![];
+    let scopes = drives.iter().filter(|d| begins(d.0)).map(|d| (home.clone(), &d.1)).chain(drives.iter().map(|d| (format!("{}:\\", d.0), &d.1)));
+    for (scope, i) in scopes {
+        // What the user has may come a second time with the drive it is on.
+        for f in if out.len() < max { i.find(&scope, &q, 2 * max, of_use) } else { vec![] } {
+            // Something may be gone since then.
+            if out.len() < max && !out.iter().any(|h| h.path == f.path) && std::path::Path::new(&f.path).exists() {
+                out.push(Hit { name: f.path.rsplit('\\').next().unwrap_or_default().into(), path: f.path, folder: f.folder });
+            }
+        }
+    }
+    (!drives.is_empty()).then_some(out)
 }
 /// The same everywhere else, for those who let Windows index more than their own folders. A disk it does not index has
 /// nothing to say, and says so at once.

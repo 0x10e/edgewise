@@ -4,14 +4,14 @@ use crate::win::{call, Call};
 use smooth_core::i18n::{pair, tr};
 use smooth_core::store::write_atomic;
 use smooth_core::APP;
-use smooth_platform::{apps, taskbar, util};
+use smooth_platform::{apps, taskbar, util, vault};
 use std::io::{Read, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use windows::core::{w, Error, HSTRING};
-use windows::Win32::Foundation::E_FAIL;
+use windows::Win32::Foundation::{E_FAIL, LPARAM, WPARAM};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Threading::{CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS};
@@ -22,7 +22,7 @@ type Done = windows::core::Result<()>;
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// Task Manager's switch for it.
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-const REMOVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Kenar";
+const REMOVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Edgewise";
 
 fn exe() -> PathBuf {
     std::env::current_exe().unwrap_or_default()
@@ -40,9 +40,12 @@ pub fn autostart() -> bool {
     let off = util::reg_bytes(HKEY_CURRENT_USER, APPROVED, APP).is_some_and(|b| b.first().is_some_and(|b| b & 1 != 0));
     !off && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some_and(|e| starts(&e))
 }
-/// The copy that was to start with Windows is gone or lies elsewhere now: then it is this one. Another copy that is
-/// still there was chosen, and stays.
-pub fn mend_autostart() {
+/// What was set up with a copy that is gone or lies elsewhere now is for this one: starting with Windows, and the status line
+/// of Claude Code. Another copy that is still there was chosen, and stays.
+pub fn mend() {
+    if read_settings().is_ok_and(|m| line_of(&m).is_some_and(|l| l.contains(FLAG) && copy(l).is_some_and(|p| !p.is_file()))) {
+        let _ = claude_setup();
+    }
     if util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some_and(|e| !starts(&e)) {
         let _ = util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{}\"", exe().display()));
     }
@@ -57,41 +60,159 @@ pub fn set_autostart(on: bool) -> Done {
     }
 }
 
+/// What Win+E runs.
+const WIN_E: &str = r"Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow\command";
+/// Windows starts what this names before it looks at the command.
+const INSTEAD: &str = "DelegateExecute";
+
+/// Whether folders open here in place of Explorer.
+pub fn explorer() -> bool {
+    util::own_files().is_some()
+}
+/// Let folders and Win+E open in our own window, or leave them to Windows again. Only what belongs to this user is written,
+/// and nothing of Windows is changed: without these entries everything is as it was.
+pub fn set_explorer(on: bool) -> Done {
+    let keys = util::FOLDERS.map(|k| (k, " \"%1\"")).into_iter().chain([(WIN_E, "")]);
+    for (key, with) in keys {
+        let now = util::reg_text(HKEY_CURRENT_USER, key, "");
+        if on {
+            util::reg_set_text(HKEY_CURRENT_USER, key, "", &format!("\"{}\" {}{with}", exe().display(), util::FILES))?;
+            util::reg_set_text(HKEY_CURRENT_USER, key, INSTEAD, "")?;
+        } else if now.is_some_and(|c| c.contains(util::FILES)) {
+            util::reg_delete_tree(HKEY_CURRENT_USER, key);
+            // The names above it were made for it. A key with something else in it stays.
+            let up = key.trim_end_matches(r"\command");
+            if util::reg_keys(HKEY_CURRENT_USER, up).is_empty() {
+                util::reg_delete_tree(HKEY_CURRENT_USER, up);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn folder(var: &str, rest: &str) -> PathBuf {
     PathBuf::from(std::env::var_os(var).unwrap_or_default()).join(rest)
 }
 fn home() -> PathBuf {
-    folder("LOCALAPPDATA", r"Programs\Kenar")
+    folder("LOCALAPPDATA", r"Programs\Edgewise")
 }
 fn shortcut() -> PathBuf {
-    folder("APPDATA", r"Microsoft\Windows\Start Menu\Programs\Kenar.lnk")
+    folder("APPDATA", r"Microsoft\Windows\Start Menu\Programs\Edgewise.lnk")
 }
 
+/// Windows with files are programs of their own, and hold on to the file as well.
+fn close_files() {
+    let mut last = None;
+    while let Ok(h) = unsafe { FindWindowExW(None, last, w!("EdgewiseFiles"), None) } {
+        let _ = unsafe { PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+        last = Some(h);
+    }
+}
 /// Ask the running copy to leave, and wait until its file is free.
 fn stop(file: &Path) -> Done {
     call(Call::Quit);
+    close_files();
     for _ in 0..60 {
         if !file.exists() || std::fs::OpenOptions::new().write(true).open(file).is_ok() {
             return Ok(());
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    Err(wrong(tr("Kenar is still running")))
+    Err(wrong(tr("Edgewise is still running")))
 }
 
 /// Whether this is the installed copy, and not one that runs from where it was downloaded to.
 pub fn installed() -> bool {
-    exe() == home().join("kenar.exe")
+    exe() == home().join("edgewise.exe")
 }
 /// Install from inside the running program. A second process does it, as this one has to leave for the installed copy.
 pub fn begin() -> Done {
     Command::new(exe()).arg("--install").spawn().map(drop).map_err(wrong)
 }
-/// Copy this program to the user's programs, with a shortcut and an entry in Installed apps.
-pub fn install() -> Done {
+/// The names this program had before, each with that of its file.
+const BEFORE: [(&str, &str); 2] = [("Smooth", "smooth.exe"), ("Smooth Desktop", "smooth-desktop.exe")];
+
+/// A command of Windows that nobody has to see.
+fn windows(tool: &str, args: &[&str]) -> Option<String> {
+    let told = Command::new(util::system(tool)).args(args).stdin(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0).output().ok()?;
+    Some(String::from_utf8_lossy(&told.stdout).into_owned())
+}
+/// What Task Scheduler starts for an earlier version when the user signs in.
+fn starts_at_sign_in(task: &str) -> Option<String> {
+    let xml = windows("schtasks.exe", &["/query", "/xml", "/tn", task])?;
+    Some(xml.split_once("<Command>")?.1.split_once("</Command>")?.0.trim_matches('"').into())
+}
+/// An earlier version gives the taskbar back and leaves. One that does not listen is ended.
+fn end(copy: &str, file: &str) {
+    if let Ok(mut p) = Command::new(copy).arg("--quit").creation_flags(CREATE_NO_WINDOW.0).spawn() {
+        for _ in 0..50 {
+            if !matches!(p.try_wait(), Ok(None)) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    windows("taskkill.exe", &["/f", "/im", file]);
+}
+/// Move the settings and lists of an earlier version to where they are looked for now.
+fn carry(from: &Path, to: &Path) -> std::io::Result<()> {
+    let _ = std::fs::remove_dir(to);
+    std::fs::rename(from, to)?;
+    // Found out again when they are needed, and not read by this version.
+    let _ = std::fs::remove_file(to.join("files.idx"));
+    for d in ["apps", "icons"] {
+        let _ = std::fs::remove_dir_all(to.join(d));
+    }
+    // The list of copied pictures says where each of them lies.
+    let list = to.join("stash.json");
+    let Some(text) = std::fs::read(&list).and_then(vault::unseal).ok().and_then(|b| String::from_utf8(b).ok()) else { return Ok(()) };
+    let written = |p: &Path| format!(r"{}\\", p.to_string_lossy().replace('\\', r"\\"));
+    write_atomic(&list, &vault::seal(text.replace(&written(from), &written(to)).into_bytes()))
+}
+/// Remove an earlier version: end it, take over its settings, and put the program into the recycle bin.
+fn replace() {
+    let user = std::env::var("USERNAME").unwrap_or_default();
+    for (name, file) in BEFORE {
+        let task = format!("{name} ({user})");
+        let run = util::reg_text(HKEY_CURRENT_USER, RUN, name);
+        let started = run.map(|e| smooth_core::removal::split(&e, |p| Path::new(p).is_file()).0);
+        let planned = starts_at_sign_in(&task);
+        let mut copies = vec![folder("LOCALAPPDATA", &format!(r"Programs\{name}\{file}")).to_string_lossy().into_owned()];
+        // One that starts with Windows from somewhere else is meant too, if it has the name.
+        copies.extend(started.into_iter().chain(planned.clone()).filter(|p| p.to_lowercase().ends_with(&format!(r"\{file}"))));
+        copies.sort_by_key(|c| c.to_lowercase());
+        copies.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        copies.retain(|p| Path::new(p).is_file());
+        for c in &copies {
+            end(c, file);
+            util::recycle(std::slice::from_ref(c));
+            let _ = Path::new(c).parent().filter(|d| d.ends_with(name)).map(std::fs::remove_dir);
+        }
+        if planned.is_some() {
+            windows("schtasks.exe", &["/delete", "/f", "/tn", &task]);
+        }
+        util::reg_delete(HKEY_CURRENT_USER, RUN, name);
+        util::reg_delete(HKEY_CURRENT_USER, APPROVED, name);
+        util::reg_delete_tree(HKEY_CURRENT_USER, &REMOVE.replace(APP, name));
+        let _ = std::fs::remove_file(shortcut().with_file_name(format!("{name}.lnk")));
+        let (from, to) = (folder("LOCALAPPDATA", name), util::data_dir());
+        if from.join("config.toml").is_file() && !to.join("config.toml").exists() {
+            let _ = carry(&from, &to);
+        }
+    }
+}
+
+/// Copy this program to the user's programs, with a shortcut and an entry in Installed apps. `also`: what else is wanted, as
+/// the help says.
+pub fn install(also: &[String]) -> Done {
+    let wants = |w: &str| also.iter().any(|a| a == w);
     // Shortcuts are written by a COM object.
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
-    let (from, to) = (exe(), home().join("kenar.exe"));
+    let (from, to) = (exe(), home().join("edgewise.exe"));
+    if wants("replace") {
+        replace();
+    }
     if from != to {
         stop(&to)?;
         std::fs::create_dir_all(home()).map_err(wrong)?;
@@ -103,7 +224,7 @@ pub fn install() -> Done {
     for (k, v) in [
         ("DisplayName", APP),
         ("DisplayVersion", env!("CARGO_PKG_VERSION")),
-        ("Publisher", env!("CARGO_PKG_AUTHORS")),
+        ("Publisher", "0x10e"),
         ("DisplayIcon", &path),
         ("InstallLocation", &home().to_string_lossy()),
         ("UninstallString", &format!("\"{path}\" --uninstall")),
@@ -112,6 +233,20 @@ pub fn install() -> Done {
     }
     for (k, v) in [("EstimatedSize", size), ("NoModify", 1), ("NoRepair", 1)] {
         util::reg_set_u32(HKEY_CURRENT_USER, REMOVE, k, v)?;
+    }
+    if wants("explorer") || wants("autostart") {
+        // The entries name the program that writes them, and that has to be the one that stays.
+        let more = also.iter().filter(|a| *a != "replace");
+        if from != to {
+            Command::new(&to).arg("--install").args(more).status().map_err(wrong)?;
+        } else {
+            if wants("explorer") {
+                set_explorer(true)?;
+            }
+            if wants("autostart") {
+                set_autostart(true)?;
+            }
+        }
     }
     if from != to {
         // From now on Windows starts the installed copy, not the downloaded one.
@@ -127,7 +262,7 @@ pub fn install() -> Done {
 
 /// After an update: *Installed apps* in Windows should show the version that is there now.
 pub fn refresh() {
-    let to = home().join("kenar.exe");
+    let to = home().join("edgewise.exe");
     if exe() != to || util::reg_text(HKEY_CURRENT_USER, REMOVE, "DisplayVersion").is_none() {
         return;
     }
@@ -139,11 +274,12 @@ pub fn refresh() {
 /// Undo all of it. Settings and lists are deleted only when the user says so.
 pub fn uninstall() -> Done {
     let ask = |text: &str, kind| unsafe { MessageBoxW(None, &HSTRING::from(text), &HSTRING::from(APP), kind | MB_SETFOREGROUND) };
-    if ask(tr("Remove Kenar from this computer?"), MB_YESNO | MB_ICONQUESTION) != IDYES {
+    if ask(tr("Remove Edgewise from this computer?"), MB_YESNO | MB_ICONQUESTION) != IDYES {
         return Ok(());
     }
-    let to = home().join("kenar.exe");
+    let to = home().join("edgewise.exe");
     call(Call::Quit);
+    close_files();
     std::thread::sleep(Duration::from_millis(1500));
     taskbar::restore();
     if claude_undo().is_ok() {
@@ -153,17 +289,20 @@ pub fn uninstall() -> Done {
         }
     }
     set_autostart(false)?;
+    set_explorer(false)?;
+    util::reg_delete_tree(HKEY_CURRENT_USER, r"Software\Edgewise");
+    smooth_platform::files::index::remove();
     let _ = std::fs::remove_file(shortcut());
     crate::update::clean_beside(&to);
     util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);
     // A folder chosen by a variable may hold more than our files.
-    let ours = std::env::var_os("KENAR_HOME").is_none() && util::data_dir().exists();
+    let ours = std::env::var_os("EDGEWISE_HOME").is_none() && util::data_dir().exists();
     if ours && ask(tr("Delete your settings, notes and lists too?"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES {
         let _ = std::fs::remove_dir_all(util::data_dir());
     } else if ours {
         smooth_core::store::forget(&util::data_dir());
     }
-    ask(tr("Kenar has been removed."), MB_OK | MB_ICONINFORMATION);
+    ask(tr("Edgewise has been removed."), MB_OK | MB_ICONINFORMATION);
     if exe() == to {
         // A running program cannot delete itself, so a command does it a moment later:
         // this one file, and its folder if nothing else is in it.
@@ -177,11 +316,11 @@ pub fn uninstall() -> Done {
 }
 
 pub fn failed(e: &Error) {
-    if std::env::var_os("KENAR_TEST").is_some() {
+    if std::env::var_os("EDGEWISE_TEST").is_some() {
         return eprintln!("{e}");
     }
     unsafe {
-        MessageBoxW(None, &HSTRING::from(e.message()), w!("Kenar"), MB_OK | MB_ICONERROR);
+        MessageBoxW(None, &HSTRING::from(e.message()), w!("Edgewise"), MB_OK | MB_ICONERROR);
     }
 }
 
@@ -199,9 +338,9 @@ fn claude_account() -> String {
     let dir = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).filter(|d| *d != usual);
     dir.map_or(String::new(), |d| smooth_core::usage::claude_account(&d.to_string_lossy()))
 }
-/// How the settings of Claude Code were before Kenar first changed them.
+/// How the settings of Claude Code were before Edgewise first changed them.
 fn before_us(settings: &Path) -> PathBuf {
-    settings.with_extension("json.before-kenar")
+    settings.with_extension("json.before-edgewise")
 }
 /// The status line the user had before, which keeps working.
 fn earlier_line() -> PathBuf {
@@ -227,11 +366,11 @@ fn write_settings(m: serde_json::Map<String, serde_json::Value>) -> Result<(), S
 fn line_of(m: &serde_json::Map<String, serde_json::Value>) -> Option<&str> {
     m.get("statusLine")?.get("command")?.as_str()
 }
-/// Connected, and to a copy of Kenar that is still there: whoever moves or deletes it can connect again.
+/// Connected, and to a copy of Edgewise that is still there: whoever moves or deletes it can connect again.
 pub fn claude_ready() -> bool {
     read_settings().is_ok_and(|m| line_of(&m).is_some_and(|l| l.contains(FLAG) && copy(l).is_none_or(|p| p.is_file())))
 }
-/// Which copy of Kenar a status line runs. `None` if that is not plain to see: whoever has put a command of their own around it knows better.
+/// Which copy of Edgewise a status line runs. `None` if that is not plain to see: whoever has put a command of their own around it knows better.
 fn copy(line: &str) -> Option<&Path> {
     let before = line.split_once(FLAG)?.0.trim();
     let p = before.strip_prefix('"').and_then(|p| p.strip_suffix('"')).unwrap_or(before);
@@ -328,26 +467,43 @@ pub fn claude_line() {
 
 #[cfg(test)]
 mod tests {
-    use super::{copy, starts};
+    use super::{carry, copy, starts, vault};
     use std::path::Path;
+
+    #[test]
+    fn takes_over_what_an_earlier_version_kept() {
+        let (from, to) = (std::env::temp_dir().join(format!("smooth-before-{}", std::process::id())), std::env::temp_dir().join(format!("smooth-after-{}", std::process::id())));
+        std::fs::create_dir_all(from.join("icons")).unwrap();
+        let list = |dir: &Path| serde_json::json!({"items": [{"id": 1, "kind": {"Image": dir.join("stash").join("a.png")}}, {"id": 2, "kind": {"Text": "x"}}]}).to_string();
+        for (f, t) in [("stash.json", list(&from)), ("config.toml", "a".into()), ("files.idx", "b".into()), ("icons/c", "c".into())] {
+            std::fs::write(from.join(f), t).unwrap();
+        }
+        carry(&from, &to).unwrap();
+        let mut left: Vec<_> = std::fs::read_dir(&to).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["config.toml", "stash.json"]);
+        assert_eq!(vault::unseal(std::fs::read(to.join("stash.json")).unwrap()).unwrap(), list(&to).as_bytes());
+        assert!(!from.exists());
+        std::fs::remove_dir_all(to).unwrap();
+    }
 
     #[test]
     fn notices_that_the_copy_to_start_is_gone() {
         let here = std::env::current_exe().unwrap().display().to_string();
         assert!(starts(&format!("\"{here}\"")) && starts(&here) && starts(&format!("\"{here}\" --later")));
-        for gone in [format!("\"{here}.gone.exe\""), String::new(), r#""C:\Nowhere\kenar.exe"#.into()] {
+        for gone in [format!("\"{here}.gone.exe\""), String::new(), r#""C:\Nowhere\edgewise.exe"#.into()] {
             assert!(!starts(&gone), "{gone}");
         }
     }
     #[test]
     fn knows_which_copy_a_status_line_runs() {
-        assert_eq!(copy("C:/Apps/kenar.exe --claude-statusline"), Some(Path::new("C:/Apps/kenar.exe")));
-        assert_eq!(copy("\"C:/My Apps/kenar.exe\" --claude-statusline"), Some(Path::new("C:/My Apps/kenar.exe")));
+        assert_eq!(copy("C:/Apps/edgewise.exe --claude-statusline"), Some(Path::new("C:/Apps/edgewise.exe")));
+        assert_eq!(copy("\"C:/My Apps/edgewise.exe\" --claude-statusline"), Some(Path::new("C:/My Apps/edgewise.exe")));
         for own in [
-            "bash -c 'C:/Apps/kenar.exe --claude-statusline | head -1'",
-            "& \"C:/Apps/kenar.exe\" --claude-statusline",
-            "C:/wrap.exe C:/Apps/kenar.exe --claude-statusline",
-            "~/kenar.exe --claude-statusline",
+            "bash -c 'C:/Apps/edgewise.exe --claude-statusline | head -1'",
+            "& \"C:/Apps/edgewise.exe\" --claude-statusline",
+            "C:/wrap.exe C:/Apps/edgewise.exe --claude-statusline",
+            "~/edgewise.exe --claude-statusline",
             "ccusage statusline",
         ] {
             assert_eq!(copy(own), None, "{own}");

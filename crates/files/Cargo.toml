@@ -1,0 +1,17 @@
+[package]
+name = "smooth-files"
+description = "A light window around the folder view of Windows, in place of the File Explorer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+smooth-shapes.workspace = true
+smooth-core.workspace = true
+smooth-compose.workspace = true
+smooth-platform.workspace = true
+windows.workspace = true
+windows-core.workspace = true
+windows-numerics.workspace = true

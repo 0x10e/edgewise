@@ -763,7 +763,7 @@ pub mod tests {
             assert_eq!(sh.pieces(text, 13.0, 400, (0, 3), rtl).len(), 1);
         }
         // A name in Latin letters is marked in a piece of its own.
-        assert!(sh.pieces("هذا Kenar هنا", 13.0, 400, (2, 6), true).len() > 1);
-        assert_eq!(sh.pieces("Kenar", 13.0, 400, (2, 2), false), []);
+        assert!(sh.pieces("هذا Edgewise هنا", 13.0, 400, (2, 6), true).len() > 1);
+        assert_eq!(sh.pieces("Edgewise", 13.0, 400, (2, 2), false), []);
     }
 }

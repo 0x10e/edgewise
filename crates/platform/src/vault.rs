@@ -6,16 +6,22 @@ use windows::Win32::Foundation::{LocalFree, HLOCAL};
 use windows::Win32::Security::Cryptography::*;
 
 /// In front of everything sealed. Whatever comes without it is read as it is.
-const MARK: &[u8] = b"Kenar sealed 1\n";
+const MARK: &[u8] = b"Edgewise sealed 1\n";
+/// The same before the program had its name. Those files are opened as well.
+const EARLIER: &[u8] = b"Smooth sealed 1\n";
+
+fn inside(b: &[u8]) -> Option<&[u8]> {
+    b.strip_prefix(MARK).or_else(|| b.strip_prefix(EARLIER))
+}
 
 /// Not in a folder somebody chose: that may be on a stick, and another computer does not have the key.
 pub fn seal(plain: Vec<u8>) -> Vec<u8> {
-    let sealed = std::env::var_os("KENAR_HOME").is_none().then(|| crypt(&plain, true)).flatten();
+    let sealed = std::env::var_os("EDGEWISE_HOME").is_none().then(|| crypt(&plain, true)).flatten();
     sealed.map_or(plain, |s| [MARK, &s].concat())
 }
 /// An error if it was sealed by another user, or on another computer.
 pub fn unseal(b: Vec<u8>) -> Result<Vec<u8>> {
-    match b.strip_prefix(MARK) {
+    match inside(&b) {
         Some(s) => crypt(s, false).ok_or(Error::from(ErrorKind::InvalidData)),
         None => Ok(b),
     }
@@ -47,7 +53,7 @@ pub fn lend(path: &str) {
     }
 }
 fn open_up(path: &Path) {
-    if let Some(plain) = std::fs::read(path).ok().filter(|b| b.starts_with(MARK)).and_then(|b| unseal(b).ok()) {
+    if let Some(plain) = std::fs::read(path).ok().filter(|b| inside(b).is_some()).and_then(|b| unseal(b).ok()) {
         let _ = smooth_core::store::write_atomic(path, &plain);
     }
 }
@@ -60,6 +66,7 @@ mod tests {
         let sealed = seal(b"a secret".to_vec());
         assert!(sealed.starts_with(MARK) && !sealed.windows(6).any(|w| w == b"secret"));
         assert_eq!(unseal(sealed.clone()).unwrap(), b"a secret");
+        assert_eq!(unseal([EARLIER, &sealed[MARK.len()..]].concat()).unwrap(), b"a secret");
         assert_eq!(unseal(b"[]".to_vec()).unwrap(), b"[]");
         assert!(unseal(sealed[..sealed.len() - 4].to_vec()).is_err());
         let file = std::env::temp_dir().join(format!("smooth-vault-{}", std::process::id()));

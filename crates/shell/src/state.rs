@@ -390,6 +390,8 @@ pub enum Act {
     Here,
     Set(Change),
     Autostart(bool),
+    /// Folders open in our own window.
+    Explorer(bool),
     /// Copy this program to the user's programs and go on from there.
     Install,
     /// Write the settings into a file of the user's choice, or take them from one.
@@ -803,6 +805,8 @@ pub struct State {
     pub told_on: Option<isize>,
     pub claude_ready: bool,
     pub autostart: bool,
+    /// Folders open in our own window in place of Explorer.
+    pub explorer: bool,
     /// This is the copy that `--install` made.
     pub installed: bool,
     /// How far the settings were moved from the middle of the screen.
@@ -1004,6 +1008,7 @@ impl State {
             told_on: None,
             claude_ready: false,
             autostart: false,
+            explorer: false,
             installed: false,
             settings_at: (0.0, 0.0),
         }
@@ -1800,7 +1805,7 @@ pub mod tests {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         let song = |title: &str, playing| os::media::Track { title: title.into(), ..track("a", playing) };
         let (a, b) = (song("One", true), song("Two", true));
-        assert!(st.song_news(Some(&a)).is_none(), "it was already playing when Kenar began");
+        assert!(st.song_news(Some(&a)).is_none(), "it was already playing when Edgewise began");
         st.track = Some(a.clone());
         assert!(st.song_news(Some(&b)).is_none(), "nobody asked for it");
         st.cfg.home.new_songs = true;

@@ -1,18 +1,18 @@
 <p align="center"><img src="docs/images/logo.png" width="112" alt="A blue squircle with a small bar at its lower edge"></p>
-<h1 align="center">Kenar</h1>
+<h1 align="center">Edgewise</h1>
 <p align="center">A shell for Windows 11: a bar of squircle islands that looks at home there, and one pill that grows into whatever you need.</p>
-<p align="center"><a href="CHANGELOG.md">What is new</a></p>
+<p align="center"><a href="https://github.com/0x10e/edgewise/releases/latest"><b>Download</b></a> · <a href="CHANGELOG.md">What is new</a></p>
 
-Kenar is the Turkish word for an edge. It is a changed version of [Smooth](https://github.com/fursonek/smooth) by fursonek and its contributors,
+Edgewise is a changed version of [Smooth](https://github.com/fursonek/smooth) by fursonek and its contributors,
 begun on 1 January 2027 from Smooth 0.7.1: quieter, with the shapes and greys of Windows 11, more to choose for its looks, and made for more than one screen.
 
 ![Dark theme: the home panel above the bar](docs/images/dark.jpg)
 
-Kenar takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
+Edgewise takes the place of the taskbar, the Start menu, Alt+Tab, the quick settings and, if you like, the File Explorer. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
-> **State: 0.7, early.** It runs, and it is careful with your taskbar, but it is young, so expect
-> rough edges. `kenar --try` starts it next to the normal taskbar and changes nothing.
+> **State: 0.8, early.** It runs, and it is careful with your taskbar, but it is young, so expect
+> rough edges. `edgewise --try` starts it next to the normal taskbar and changes nothing.
 
 ## What it does
 
@@ -25,11 +25,25 @@ their outer sides, away from where they meet. It can hide by itself, always or o
 touch the edge of the screen and it comes out from under the pointer, spreading to both sides. If you like, it also comes out
 when a program wants you.
 
+**Files** open in a window that looks and works like the File Explorer, with tabs, the same menus, the same navigation pane and the same keys, because the
+list itself is that of Windows. What is different: folders have a size, and a search finds names on a drive with more than a million files within
+milliseconds. Switch it on with *Settings → General → Replace File Explorer* or in the setup. Folders and <kbd>Win</kbd>+<kbd>E</kbd> open there then. Switch it off,
+and Windows is as it was.
+
+![Files: a folder with the sizes of the folders in it](docs/images/files.png)
+
+- **Sizes of folders** are there at once from the index, and folders are counted again when you open the one they are in. That happens with the lowest
+  priority Windows has, the small ones first. Large folders are only counted again when the index is more than an hour old and the PC is plugged in.
+- **The index** holds the names of files and the sizes of folders, and nothing of what is in them. It is made once a day in the background, and the one
+  of the day before is deleted, so it does not grow: about 40 MB for a drive with a million files. Something you have added since is found too, as each search also goes through the
+  folders themselves after that. It stays on your PC, in `%LOCALAPPDATA%\Edgewise\index`.
+- Explorer itself stays where it is, as the desktop, notifications and apps from the Store need it. “Show in folder” of other programs still opens there.
+
 **Memory can be cleaned** in the panel of the memory island: one click takes back what your programs hold and do not use, and the button says how
 much that was. The shield beside it does the same for Windows and its services, after Windows has asked you. Programs fetch again what they
 still need, so this helps when memory runs short, and not before.
 
-Hover over a player on the bar to play, pause or skip tracks from its window preview. Kenar shows the controls the
+Hover over a player on the bar to play, pause or skip tracks from its window preview. Edgewise shows the controls the
 player offers to Windows when it can match the app to a single media session. Turn off *Settings → Home panel → Music*
 to hide these controls.
 
@@ -93,15 +107,15 @@ you do not need can be hidden, all under *Settings → Islands*.
 Three ready-made looks are a start: a part of Windows, colourful clear glass, or as little as possible. From there you can change the colour and
 the strength of the glass, the corners, the border, the shadows, the space between the islands and the accent.
 Colours follow the accent of Windows, or the wallpaper if you like. There is a dark and a light theme, keyboard control everywhere, names and values for screen readers,
-and no movement when Windows is told to show no animations, or when you switch them off in Kenar alone.
-While Windows saves energy, Kenar does too: calmer, with glass made from the wallpaper and nothing that keeps moving.
-If you use a contrast theme in Windows, Kenar takes on its colours, with plain backgrounds instead of glass and outlines around cards,
+and no movement when Windows is told to show no animations, or when you switch them off in Edgewise alone.
+While Windows saves energy, Edgewise does too: calmer, with glass made from the wallpaper and nothing that keeps moving.
+If you use a contrast theme in Windows, Edgewise takes on its colours, with plain backgrounds instead of glass and outlines around cards,
 buttons and fields.
 
 **Languages:** English, Bahasa Indonesia, Català, Čeština, Dansk, Deutsch, Eesti, Español, Français, Hrvatski, Italiano, Latviešu, Lietuvių,
 Magyar, Nederlands, Norsk bokmål, Polski, Português, Română, Slovenčina, Slovenščina, Srpski, Suomi, Svenska, Tiếng Việt, Türkçe, Ελληνικά,
 Български, Қазақша, Русский, Українська, العربية, فارسی, हिन्दी, বাংলা, ไทย, 日本語, 简体中文, 繁體中文 and 한국어. Arabic and Persian turn the layout around,
-from right to left. Kenar follows the display language of Windows, or the one you choose under *Settings → General*. A better word or another
+from right to left. Edgewise follows the display language of Windows, or the one you choose under *Settings → General*. A better word or another
 language is [a small change](CONTRIBUTING.md#languages).
 
 | Keys | |
@@ -154,7 +168,7 @@ in a small panel at the bar instead.
 
 If a message shows twice, as a banner of Windows and in the pill, choose one of them under *Settings → Notifications*. To keep the pill,
 switch on *Hide the banners of Windows*. To keep the banners, set *Show new ones* to *Off*. If you turn off the banners of an app in Windows itself,
-leave its notifications in the notification center on: Kenar reads them there.
+leave its notifications in the notification center on: Edgewise reads them there.
 
 A right click on a message, in the pill or in the home panel, keeps its app quiet from then on. If it only said that a window or an icon flashes, that
 alone can be ignored. *Settings → Notifications* lists both.
@@ -164,32 +178,36 @@ alone can be ignored. *Settings → Notifications* lists both.
 Replacing a part of the system is only acceptable if it can never leave you without one.
 
 - What the taskbar was like is written down **before** it is hidden.
-- A second, tiny process waits for the first. When Kenar quits, crashes or is killed, even together with its process tree, that one
-  puts the taskbar back. After a crash it also starts Kenar again, unless it had been running for less than a minute.
+- A second, tiny process waits for the first. When Edgewise quits, crashes or is killed, even together with its process tree, that one
+  puts the taskbar back. After a crash it also starts Edgewise again, unless it had been running for less than a minute.
 - No system file is touched, nothing is injected into other programs, no administrator rights are needed. Only the shield next to *Clean memory* needs them, and Windows asks each time.
-- If all else fails: `kenar --restore`.
+- If all else fails: `edgewise --restore`.
 
 ## Getting it
 
-Nothing has been published yet, so for now you have to build it yourself, see below. Later, download `kenar.exe` from the [latest release](https://github.com/0x10e/kenar/releases/latest), or `kenar-arm64.exe` for a PC with
-an ARM processor. It is one file:
+Download `edgewise-setup.exe` from the [latest release](https://github.com/0x10e/edgewise/releases/latest), or `edgewise-setup-arm64.exe` for a PC with an ARM
+processor. It asks whether Edgewise should take the place of File Explorer and start with Windows, and needs no administrator rights. If you had Smooth before,
+it can remove that and keep your settings.
+
+There is also the program alone, `edgewise.exe` or `edgewise-arm64.exe`. It is one file that runs from anywhere:
 
 ```
-kenar.exe --try        beside the Windows taskbar, no keys taken
-kenar.exe              the real thing
-kenar.exe --install    copies it to your programs, with a shortcut
+edgewise.exe --try        beside the Windows taskbar, no keys taken
+edgewise.exe              the real thing
+edgewise.exe --install    copies it to your programs, with a shortcut
+edgewise.exe --files C:\  a window with files
 ```
 
-The last one is also a button under *Settings → General* while Kenar is not installed.
+The last one is also a button under *Settings → General* while Edgewise is not installed.
 
 The file is not signed, so Windows may warn about it the first time. To build it yourself, get [Rust](https://rustup.rs) and the
 Visual Studio C++ build tools, and run `cargo build --release`; the program is then in `target\release`.
 
 **If Microsoft Defender calls it a trojan**, first check that your file is the published one. In PowerShell, this should print the sum
-that the [release page](https://github.com/0x10e/kenar/releases) shows next to the file:
+that the [release page](https://github.com/0x10e/edgewise/releases) shows next to the file:
 
 ```
-(Get-FileHash .\kenar.exe -Algorithm SHA256).Hash
+(Get-FileHash .\edgewise.exe -Algorithm SHA256).Hash
 ```
 
 If it differs, do not run the file. If it is the same, you have the published file, and Microsoft can look at it again: send it as
@@ -197,16 +215,16 @@ a [suspected false alarm](https://www.microsoft.com/wdsi/filesubmission), with t
 machine learning and not from a known virus, but only Microsoft can take the detection back. Please leave Defender switched on.
 
 From 0.6.0 on, each release also carries a proof that GitHub built it from this source:
-`gh attestation verify kenar.exe -R 0x10e/kenar`.
+`gh attestation verify edgewise.exe -R 0x10e/edgewise`.
 
 `--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it, with everything it added elsewhere. Settings, to-dos and the rest live in
-`%LOCALAPPDATA%\Kenar`; `config.toml` can be edited by hand, and a change counts as soon as the file is saved. They are only deleted if you say so.
+`%LOCALAPPDATA%\Edgewise`; `config.toml` can be edited by hand, and a change counts as soon as the file is saved. They are only deleted if you say so.
 *Settings → Privacy* writes the settings into a file for another PC, and reads them from one.
 
 Needs Windows 11, on x64 or ARM64. It is made on build 26300 and used on others.
 
 **Updates** come from inside. When there is a new version, the pill says so; a click shows what is new, and *Update now* brings
-it. Kenar is back within a second or two, with the timer still running. If the new version does not start, the old one takes its place
+it. Edgewise is back within a second or two, with the timer still running. If the new version does not start, the old one takes its place
 again. Nothing is installed without that click, and *Settings → About* has a switch to stop looking.
 
 ## What it costs
@@ -222,30 +240,33 @@ Measured by the makers of Smooth, before the changes made here. Release build, R
 | Processor while nothing is touched | 0.2–0.4 % of one core (of sixteen), with the memory, processor and disk islands on |
 | The guard process | under 1 MB |
 
+A window with files takes 23–30 MB and is a program of its own, so nothing of it is left when it is closed. Writing the index of five drives with 1.8 million
+files took three and a half minutes in the background with 5 MB of memory (Windows 11 build 26300, January 2027).
+
 The interface sleeps between events, and the compositor moves things at the refresh rate of each screen without it. Processor
 time at rest comes from reading the load for the islands every two seconds, and from the sound wave while music plays.
 
 ## Privacy
 
 There is no telemetry and no account. One thing is on from the start, and can be switched off under *Settings → About*: a few times a
-day Kenar asks GitHub whether there is a new version. GitHub sees what it sees of every visitor, an address and the name of the program. Everything
+day Edgewise asks GitHub whether there is a new version. GitHub sees what it sees of every visitor, an address and the name of the program. Everything
 else talks to the network only once you switch it on:
 
 | | |
 |---|---|
-| New versions | nothing about you or your computer, to [GitHub](https://github.com/0x10e/kenar/releases) |
+| New versions | nothing about you or your computer, to [GitHub](https://github.com/0x10e/edgewise/releases) |
 | Weather, and the air if you ask for it | what you type to find your town, then its coordinates (or those of where you are, to about a kilometre, if you choose that), to [Open-Meteo](https://open-meteo.com) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
 | Lyrics | title and artist of each song you play, once, to [LRCLIB](https://lrclib.net) |
-| AI plan limits | the `https://` addresses you add, if any; Claude Code and Codex ask their own makers when you let Kenar start them |
+| AI plan limits | the `https://` addresses you add, if any; Claude Code and Codex ask their own makers when you let Edgewise start them |
 
 Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
 pin one. The clipboard list, pictures included, is a folder on your computer and nothing else, encrypted for your Windows account; a picture
 you drag out or open is an ordinary file from then on. The list can be switched off, and
 leaves out what password managers mark as private, and text that looks like an access key. AI plan limits come from files T3 Code, the Claude app, Codex and, if you
-switch it on, Orca keep on your computer and from the status line of Claude Code, which you can connect and disconnect in the settings. If you allow it there, Kenar
-also starts Claude Code and Codex now and then, hidden, to ask them how much is left. They use their own sign-in; Kenar never signs in anywhere,
+switch it on, Orca keep on your computer and from the status line of Claude Code, which you can connect and disconnect in the settings. If you allow it there, Edgewise
+also starts Claude Code and Codex now and then, hidden, to ask them how much is left. They use their own sign-in; Edgewise never signs in anywhere,
 and never reads the keys of another program. The pictures of people in notifications come from the list of notifications Windows keeps, which
 is only read while the home panel, the pill or login codes need it.
 
@@ -255,9 +276,9 @@ A program in the place of the taskbar sees more than most. None of this leaves y
   [a hook](crates/platform/src/keys.rs), which some virus scanners warn about. It knows which keys are down, picks out its shortcuts and lets the rest through;
   only while the window switcher is open it takes what you type there. It is gone once the Windows key, Alt+Tab, the volume keys, Win+V and *Small changes*
   are switched off. The colour picker has one of its own while you choose.
-- **Sound.** While the wave of the music is on the screen, Kenar measures what the speakers play. Nothing is kept but the height of five bars. It never
+- **Sound.** While the wave of the music is on the screen, Edgewise measures what the speakers play. Nothing is kept but the height of five bars. It never
   records a microphone or a camera, and only asks Windows which programs do.
-- **Screen.** Windows draws the previews of windows itself, without giving Kenar the pictures. Only the colour picker looks at the screen, at the one point
+- **Screen.** Windows draws the previews of windows itself, without giving Edgewise the pictures. Only the colour picker looks at the screen, at the one point
   under the pointer.
 - **Files of others.** The list of notifications of Windows, the recent files, the names of new downloads if you want to be told, the lists of games of Steam, and
   what T3 Code, the Claude app, Codex, Copilot, OpenCode and Orca keep about limits and sessions. Changed are only the status line of Claude Code when you connect it, with a copy of the old
@@ -266,7 +287,7 @@ A program in the place of the taskbar sees more than most. None of this leaves y
 ## Several accounts of Claude Code
 
 If you keep them apart with `CLAUDE_CONFIG_DIR`, each account shows up on its own, named after its folder: `.claude-work` is *Claude work*.
-Kenar connects one folder by itself. For the others, copy the `statusLine` part of that `settings.json` into theirs. Claude Code inside
+Edgewise connects one folder by itself. For the others, copy the `statusLine` part of that `settings.json` into theirs. Claude Code inside
 WSL can use the same command, with the path of Linux and `WSLENV=CLAUDE_CONFIG_DIR` in front of it.
 
 ## Limits from anywhere
@@ -296,8 +317,8 @@ Where you pay by use there is no share, only what is left. Give that instead, or
 `currency` is a code of three letters, or a word such as `credits`. `maker` names the service an account belongs to, so that accounts of one
 service stand together. What [DeepSeek](https://api-docs.deepseek.com/api/get-user-balance/) and
 [OpenRouter](https://openrouter.ai/docs/api/api-reference/credits/get-remaining-credits) answer to a question for the balance is understood as
-it is: a script that asks them every now and then and saves the answer is enough. The key stays with that script; Kenar has no place for one,
-and it does not belong into an address either. What `agy usage --json` of Antigravity prints is understood in the same way. Kenar does not start
+it is: a script that asks them every now and then and saves the answer is enough. The key stays with that script; Edgewise has no place for one,
+and it does not belong into an address either. What `agy usage --json` of Antigravity prints is understood in the same way. Edgewise does not start
 that one, because Google does not want other programs to.
 
 ## Known limits
@@ -307,7 +328,7 @@ that one, because Google does not want other programs to.
 - Night light has no public interface. Its tile switches it as long as Windows writes it down the way it does today, and
   otherwise opens the page Windows has for it. Casting has none either, so that tile always opens the page.
 - While a program that runs as administrator is in front, Windows keeps its keys from normal programs, and some games do the same. The Start
-  menu of Windows may be seen there for a moment before the one of Kenar takes its place, and Alt+Tab is the one of Windows.
+  menu of Windows may be seen there for a moment before the one of Edgewise takes its place, and Alt+Tab is the one of Windows.
 - Some parts have only been tested with made-up data, because the computer they were written on does not have the hardware:
   battery, laptop brightness, joining a Wi-Fi network.
 - Touch screens have been tried on one computer only. Not tried at all: input method editors, games in exclusive full screen.
@@ -331,5 +352,5 @@ that one, because Google does not want other programs to.
 The program is free software under the [GNU GPL, version 3](LICENSE). `motion`, `shapes` and `compose` can be used in anything, under
 MIT or Apache 2.0. Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0.
 
-Most of the code is that of [Smooth](https://github.com/fursonek/smooth), © 2026 Smooth contributors. Kenar is an independent project, not affiliated
+Most of the code is that of [Smooth](https://github.com/fursonek/smooth), © 2026 Smooth contributors. Edgewise is an independent project, not affiliated
 with or endorsed by them or by Microsoft. Windows is a trademark of Microsoft.
