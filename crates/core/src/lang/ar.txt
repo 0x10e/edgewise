@@ -992,3 +992,4 @@ Rotate left = تدوير إلى اليسار
 Rotate right = تدوير إلى اليمين
 Full screen = ملء الشاشة
 triangles = مثلثًا
+Search options = خيارات البحث

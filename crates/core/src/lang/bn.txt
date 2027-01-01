@@ -986,3 +986,4 @@ Rotate left = বাঁয়ে ঘোরাও
 Rotate right = ডানে ঘোরাও
 Full screen = ফুল স্ক্রিন
 triangles = ত্রিভুজ
+Search options = খোঁজার বিকল্প

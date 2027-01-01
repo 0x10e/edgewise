@@ -2,6 +2,7 @@
 //! columns, pictures of files and everything else in them is therefore what it always was.
 use crate::menu::Menu;
 use crate::search::Search;
+use crate::sift::Sift;
 use crate::words::Words;
 use smooth_platform::util;
 use std::cell::{Cell, RefCell};
@@ -122,7 +123,7 @@ impl IExplorerPaneVisibility_Impl for Site_Impl {
             p if p == EP_NavPane => self.ways.tree.get(),
             p if p == EP_PreviewPane => self.ways.preview.get(),
             p if p == EP_DetailsPane => self.ways.details.get(),
-            p => p == EP_StatusBar,
+            p => p == EP_StatusBar && util::reg_u32(HKEY_CURRENT_USER, crate::place::ADVANCED, "ShowStatusBar") != Some(0),
         };
         Ok((if on { EPS_DEFAULT_ON } else { EPS_DEFAULT_OFF }.0 | EPS_FORCE.0) as u32)
     }
@@ -369,6 +370,7 @@ const STAY: isize = isize::MIN + 1;
 struct Asked {
     text: String,
     from: IShellItem,
+    sift: Sift,
 }
 
 pub struct Browser {
@@ -417,6 +419,17 @@ impl Browser {
     /// What was looked for, while that is what it shows.
     pub fn asked(&self) -> Option<String> {
         self.search.borrow().as_ref().map(|s| s.0.text.clone())
+    }
+    /// What the search leaves out.
+    pub fn sift(&self) -> Sift {
+        self.search.borrow().as_ref().map(|s| s.0.sift.clone()).unwrap_or_default()
+    }
+    /// The same search again, leaving out something else.
+    pub fn set_sift(&self, sift: Sift) {
+        let asked = self.search.borrow().as_ref().map(|s| s.0.clone());
+        if let Some(a) = asked {
+            self.look_for(Asked { sift, ..a });
+        }
     }
     pub fn moves(&self) -> (usize, usize) {
         self.steps.get()
@@ -561,7 +574,7 @@ impl Browser {
         let from = self.search.borrow().as_ref().map(|s| s.0.from.clone());
         let again = from.is_some();
         let Some(from) = from.or_else(|| self.place()) else { return Ok(()) };
-        let ask = Asked { text: text.into(), from };
+        let ask = Asked { text: text.into(), from, sift: self.sift() };
         if again {
             self.look_for(ask);
             self.tell(Told::Arrived);
@@ -586,7 +599,7 @@ impl Browser {
         };
         *self.over.borrow_mut() = Some(a.from.clone());
         self.asked.borrow_mut().insert(self.steps.get().0, a.clone());
-        *self.search.borrow_mut() = Search::new(&a.text, place, tell).map(|s| (a, s));
+        *self.search.borrow_mut() = Search::new(&a.text, place, a.sift.clone(), tell).map(|s| (a, s));
     }
     fn tell(&self, what: Told) {
         let _ = unsafe { PostMessageW(Some(self.tell.0), TOLD, WPARAM(self.tell.1), LPARAM(what as isize)) };
@@ -610,15 +623,17 @@ impl Browser {
     pub fn title(&self, words: &Words) -> String {
         match self.place() {
             Some(i) => name(&i, SIGDN_NORMALDISPLAY),
-            None => {
-                let from = self.over.borrow().as_ref().map(|i| name(i, SIGDN_NORMALDISPLAY)).unwrap_or_default();
-                words.frame(13833, "Search Results in %1").replace("%1", &from)
-            }
+            None => format!("{} - {}", self.asked().unwrap_or_default(), self.results(words)),
         }
+    }
+    /// What stands in the address while it shows what was found.
+    pub fn results(&self, words: &Words) -> String {
+        let from = self.over.borrow().as_ref().map(|i| name(i, SIGDN_NORMALDISPLAY)).unwrap_or_default();
+        words.frame(13833, "Search Results in %1").replace("%1", &from)
     }
     /// Open the tree down to where it is, for those who have that switched on in Windows. What is clicked there stays where it is.
     fn unfold(&self, way: &[IShellItem]) {
-        if util::reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "NavPaneExpandToCurrentFolder") == Some(1) {
+        if util::reg_u32(HKEY_CURRENT_USER, crate::place::ADVANCED, "NavPaneExpandToCurrentFolder") == Some(1) {
             self.open_tree(way);
         }
     }
@@ -829,8 +844,14 @@ impl Browser {
     }
     /// Take back the last thing that was done to files. The view has no name for this command.
     pub fn undo(&self) {
+        self.command(28699);
+    }
+    pub fn redo(&self) {
+        self.command(28704);
+    }
+    fn command(&self, id: usize) {
         if let Ok(h) = self.view().and_then(|v| v.cast::<IShellView>()).and_then(|v| unsafe { v.GetWindow() }) {
-            unsafe { SendMessageW(h, WM_COMMAND, Some(WPARAM(28699)), None) };
+            unsafe { SendMessageW(h, WM_COMMAND, Some(WPARAM(id)), None) };
         }
     }
     pub fn refresh(&self) {

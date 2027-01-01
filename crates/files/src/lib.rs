@@ -12,6 +12,7 @@ mod model;
 mod peek;
 mod place;
 mod search;
+mod sift;
 mod sizes;
 mod stage;
 mod words;
@@ -63,7 +64,9 @@ pub fn run(paths: &[String]) -> Result<()> {
             let _ = SetProcessPreferredUILanguages(MUI_LANGUAGE_NAME, &HSTRING::from(format!("{name}\0")), None);
             smooth_core::i18n::set_language(smooth_core::i18n::detect(&name));
         }
-        let own = paths.iter().any(|p| p.starts_with(OWN));
+        let back = paths.first().and_then(|p| p.strip_prefix(place::AGAIN)).map(place::come_back);
+        let own = back.is_some() || paths.iter().any(|p| p.starts_with(OWN));
+        let paths = back.as_deref().unwrap_or(paths);
         let paths: Vec<_> = paths.iter().map(|p| p.trim_start_matches(OWN).to_string()).filter(|p| !p.is_empty()).collect();
         if !own && !paths.is_empty() && frame::hand_over(&paths) {
             return Ok(());

@@ -984,3 +984,4 @@ Rotate left = Повернуть влево
 Rotate right = Повернуть вправо
 Full screen = Полный экран
 triangles = треугольников
+Search options = Параметры поиска

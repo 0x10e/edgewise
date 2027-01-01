@@ -26,8 +26,21 @@ const HEAD: usize = 32;
 const REAL: u8 = 1;
 const DAY: i64 = 24 * 60 * 60;
 
+/// What a folder says about something in it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct About {
+    pub folder: bool,
+    pub size: u64,
+    /// When it was changed, in seconds of UTC.
+    pub written: i64,
+    /// It is somewhere else, and would have to be fetched to be read.
+    pub away: bool,
+}
 /// Everything in a folder, as quickly as Windows can tell. What only leads elsewhere, such as a junction, counts as a file.
 pub fn list(dir: &str, mut f: impl FnMut(&[u16], bool, u64)) {
+    list_all(dir, |name, a| f(name, a.folder, a.size));
+}
+fn list_all(dir: &str, mut f: impl FnMut(&[u16], About)) {
     unsafe {
         let mut d = WIN32_FIND_DATAW::default();
         let at = if dir.starts_with(r"\\") { format!(r"{}\*", dir.trim_end_matches('\\')) } else { format!(r"\\?\{}\*", dir.trim_end_matches('\\')) };
@@ -38,7 +51,16 @@ pub fn list(dir: &str, mut f: impl FnMut(&[u16], bool, u64)) {
             if name != [46] && name != [46, 46] {
                 // One bit of the tag says that it stands for something elsewhere. Folders of a cloud that are not here stay there.
                 let leads = about.contains(FILE_ATTRIBUTE_REPARSE_POINT) && d.dwReserved0 & 0x2000_0000 != 0 || about.contains(FILE_ATTRIBUTE_RECALL_ON_OPEN);
-                f(name, about.contains(FILE_ATTRIBUTE_DIRECTORY) && !leads, (d.nFileSizeHigh as u64) << 32 | d.nFileSizeLow as u64);
+                let time = (d.ftLastWriteTime.dwHighDateTime as u64) << 32 | d.ftLastWriteTime.dwLowDateTime as u64;
+                f(
+                    name,
+                    About {
+                        folder: about.contains(FILE_ATTRIBUTE_DIRECTORY) && !leads,
+                        size: (d.nFileSizeHigh as u64) << 32 | d.nFileSizeLow as u64,
+                        written: time as i64 / 10_000_000 - 11_644_473_600,
+                        away: about.contains(FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS) || about.contains(FILE_ATTRIBUTE_OFFLINE),
+                    },
+                );
             }
             if FindNextFileW(h, &mut d).is_err() {
                 break;
@@ -83,6 +105,10 @@ impl Query {
     /// Whether a name fits, written the plain way.
     pub fn fits(&self, name: &str) -> bool {
         self.words.iter().all(|w| if w.contains(['*', '?']) { looks_like(name.as_bytes(), w.as_bytes()) } else { name.contains(w.as_str()) })
+    }
+    /// The same when a word may also be in `text`, which is written the plain way too.
+    pub fn fits_either(&self, name: &str, text: &str) -> bool {
+        self.words.iter().all(|w| if w.contains(['*', '?']) { looks_like(name.as_bytes(), w.as_bytes()) } else { name.contains(w.as_str()) || text.contains(w.as_str()) })
     }
     /// How far a name is from what was meant; the smallest is the best.
     fn far(&self, name: &str) -> u32 {
@@ -393,8 +419,9 @@ fn write(root: &str, now: i64, to: &Path) -> std::io::Result<()> {
     out.flush()
 }
 
-/// Look through a folder and all below it right now, with a few threads, until `stop`. `f` gets every path that fits.
-pub fn walk(dir: &str, q: &Query, stop: &AtomicBool, f: &(dyn Fn(Found) + Sync)) {
+/// Look through a folder and all below it right now, with a few threads, until `stop`. `f` gets everything with its path and its
+/// name, and says of a folder whether to go into it.
+pub fn walk(dir: &str, stop: &AtomicBool, f: &(dyn Fn(&str, &str, &About) -> bool + Sync)) {
     let work = std::sync::Mutex::new((vec![dir.to_string()], 0usize));
     let more = std::sync::Condvar::new();
     let look = || loop {
@@ -416,13 +443,11 @@ pub fn walk(dir: &str, q: &Query, stop: &AtomicBool, f: &(dyn Fn(Found) + Sync))
             }
         };
         let mut inner = vec![];
-        list(&d, |name, folder, _| {
+        list_all(&d, |name, a| {
             let name = String::from_utf16_lossy(name);
             let path = join(&d, &name);
-            if q.fits(&plain(&name)) {
-                f(Found { path: path.clone(), folder });
-            }
-            if folder {
+            // Reading what is in files takes time.
+            if !stop.load(Ordering::Relaxed) && f(&path, &name, &a) && a.folder {
                 inner.push(path);
             }
         });
@@ -491,7 +516,12 @@ mod tests {
             let q = Query::new(query).unwrap();
             let mut a: Vec<String> = i.find(&root, &q, 10, |_| true).iter().map(|f| cut(&f.path)).collect();
             let b = std::sync::Mutex::new(vec![]);
-            walk(&root, &q, &AtomicBool::new(false), &|f| b.lock().unwrap().push(cut(&f.path)));
+            walk(&root, &AtomicBool::new(false), &|path, name, _| {
+                if q.fits(&plain(name)) {
+                    b.lock().unwrap().push(cut(path));
+                }
+                true
+            });
             let mut b = b.into_inner().unwrap();
             a.sort();
             b.sort();

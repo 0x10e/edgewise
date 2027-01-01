@@ -12,7 +12,7 @@ begun on 1 January 2027 from Smooth 0.7.1: quieter, with the shapes and greys of
 Edgewise takes the place of the taskbar, the Start menu, Alt+Tab, the quick settings and, if you like, the File Explorer. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
-> **State: 0.9, early.** It runs, and it is careful with your taskbar, but it is young, so expect
+> **State: 0.10, early.** It runs, and it is careful with your taskbar, but it is young, so expect
 > rough edges. `edgewise --try` starts it next to the normal taskbar and changes nothing.
 
 ## What it does

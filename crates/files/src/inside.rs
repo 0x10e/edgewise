@@ -219,6 +219,17 @@ fn text(path: &str) -> Option<String> {
     File::open(path).ok()?.take(1 << 20).read_to_end(&mut b).ok()?;
     letters(&b).filter(|s| !s.trim().is_empty()).map(|s| s.replace('\r', "").replace('\t', "    "))
 }
+/// What a file says, for looking for words in it.
+pub fn said(path: &str) -> Option<String> {
+    if among(" docx docm dotx xlsx xlsm pptx pptm odt ods odp ", &ending(path)) {
+        return Some(papers::said(&mut Zip::open(File::open(path).ok()?)?));
+    }
+    let (mut b, mut f) = (vec![], File::open(path).ok()?);
+    (&mut f).take(8192).read_to_end(&mut b).ok()?;
+    letters(&b)?;
+    f.take(16 << 20).read_to_end(&mut b).ok()?;
+    letters(&b)
+}
 fn letters(b: &[u8]) -> Option<String> {
     let wide = |b: &[u8], f: fn([u8; 2]) -> u16| String::from_utf16_lossy(&b.as_chunks::<2>().0.iter().map(|c| f(*c)).collect::<Vec<_>>());
     match b {

@@ -989,3 +989,4 @@ Rotate left = Pagriezt pa kreisi
 Rotate right = Pagriezt pa labi
 Full screen = Pilnekrāna režīms
 triangles = trijstūri
+Search options = Meklēšanas opcijas

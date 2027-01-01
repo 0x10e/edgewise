@@ -988,3 +988,4 @@ Rotate left = Солға бұру
 Rotate right = Оңға бұру
 Full screen = Толық экран
 triangles = үшбұрыш
+Search options = Іздеу параметрлері

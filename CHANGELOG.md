@@ -3,6 +3,22 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Edgewise: what they will notice, in plain words.
 
+## 0.10.0
+
+### New
+
+- Files has what was still missing from the File Explorer: *Compact view*, *More...* under *Sort* and *Group by* for other columns, and *Redo*.
+- Searching in Files has the *Search options* of the File Explorer: the folder alone or all below it, when something was changed, what kind it is and how large,
+  and whether system files, zipped folders and what files say count too. Words are found in plain text and in the files of Word, Excel, PowerPoint and LibreOffice,
+  not in PDFs. A zipped folder is shown when something in it fits. *Close search* goes back to the folder.
+- Folder windows that were open come back after a restart, with their tabs, for those who have that switched on in the options of the File Explorer.
+
+### Better
+
+- Files follows more of what is set for the File Explorer: the full path in the title and on the tabs, compact rows, and the status bar.
+- Tabs, address and buttons are where the File Explorer has them, to the pixel. The address begins with the PC, and the buttons of the window are dim while you
+  work in another one.
+
 ## 0.9.0
 
 ### New

@@ -988,3 +988,4 @@ Rotate left = Повернути ліворуч
 Rotate right = Повернути праворуч
 Full screen = Повний екран
 triangles = трикутників
+Search options = Параметри пошуку

@@ -10,11 +10,13 @@ pub struct Words {
     shell: Option<HINSTANCE>,
     /// Only Windows 11 has this one.
     more: Option<HINSTANCE>,
+    /// What things can be: kinds, sizes and days.
+    props: Option<HINSTANCE>,
 }
 impl Words {
     pub fn new() -> Words {
         let open = |n: PCWSTR| unsafe { LoadLibraryExW(n, None, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE) }.ok().map(Into::into);
-        Words { frame: open(w!("explorerframe.dll")), shell: open(w!("shell32.dll")), more: open(w!("windows.ui.fileexplorer.dll")) }
+        Words { frame: open(w!("explorerframe.dll")), shell: open(w!("shell32.dll")), more: open(w!("windows.ui.fileexplorer.dll")), props: open(w!("propsys.dll")) }
     }
     fn of(from: Option<HINSTANCE>, id: u32, or: &str) -> String {
         let mut b = [0u16; 400];
@@ -30,6 +32,9 @@ impl Words {
     }
     pub fn shell(&self, id: u32, or: &str) -> String {
         Self::of(self.shell, id, or)
+    }
+    pub fn props(&self, id: u32, or: &str) -> String {
+        Self::of(self.props, id, or)
     }
     pub fn more(&self, id: u32) -> Option<String> {
         Some(Self::of(self.more, id, "")).filter(|t| !t.is_empty())
@@ -87,6 +92,9 @@ mod tests {
         let w = Words::new();
         for id in [13830, 14342, 14343, 50003, 50195, 50217, 50290, 50292] {
             assert_ne!(w.frame(id, "-"), "-", "{id}");
+        }
+        for id in crate::sift::WHEN.iter().map(|x| x.1).chain(crate::sift::SIZES.iter().map(|x| x.2)) {
+            assert_ne!(w.props(id, "-"), "-", "{id}");
         }
     }
 }

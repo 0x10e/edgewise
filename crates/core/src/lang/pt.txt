@@ -987,3 +987,4 @@ Rotate left = Girar para a esquerda
 Rotate right = Girar para a direita
 Full screen = Tela cheia
 triangles = triângulos
+Search options = Opções de pesquisa

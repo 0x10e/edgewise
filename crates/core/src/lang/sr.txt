@@ -990,3 +990,4 @@ Rotate left = Rotiraj nalevo
 Rotate right = Rotiraj nadesno
 Full screen = Ceo ekran
 triangles = trouglova
+Search options = Opcije pretrage
