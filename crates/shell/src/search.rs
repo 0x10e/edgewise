@@ -464,7 +464,9 @@ mod tests {
             }
         }
         let mut all: Vec<String> = PAGES.iter().flat_map(|p| [p.0, p.1]).filter(|t| !t.is_empty()).map(String::from).collect();
-        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut all);
+        for src in ["src", "../files/src"] {
+            walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(src), &mut all);
+        }
         all.retain(|t| !t.contains("\").skip"));
         assert!(all.len() > 300);
         let missing: Vec<_> = all.iter().filter(|t| !smooth_core::i18n::known(t)).collect();

@@ -8,11 +8,13 @@ use windows::Win32::UI::WindowsAndMessaging::LoadStringW;
 pub struct Words {
     frame: Option<HINSTANCE>,
     shell: Option<HINSTANCE>,
+    /// Only Windows 11 has this one.
+    more: Option<HINSTANCE>,
 }
 impl Words {
     pub fn new() -> Words {
         let open = |n: PCWSTR| unsafe { LoadLibraryExW(n, None, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE) }.ok().map(Into::into);
-        Words { frame: open(w!("explorerframe.dll")), shell: open(w!("shell32.dll")) }
+        Words { frame: open(w!("explorerframe.dll")), shell: open(w!("shell32.dll")), more: open(w!("windows.ui.fileexplorer.dll")) }
     }
     fn of(from: Option<HINSTANCE>, id: u32, or: &str) -> String {
         let mut b = [0u16; 400];
@@ -29,6 +31,9 @@ impl Words {
     pub fn shell(&self, id: u32, or: &str) -> String {
         Self::of(self.shell, id, or)
     }
+    pub fn more(&self, id: u32) -> Option<String> {
+        Some(Self::of(self.more, id, "")).filter(|t| !t.is_empty())
+    }
 }
 impl Default for Words {
     fn default() -> Self {
@@ -37,7 +42,7 @@ impl Default for Words {
 }
 
 /// Without the sign for the key that chooses it in a menu: `&Open`, or `開く(&O)`.
-fn plain(s: &str) -> String {
+pub fn plain(s: &str) -> String {
     let mut out = String::new();
     let mut c = s.chars().peekable();
     while let Some(x) = c.next() {

@@ -973,3 +973,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = Mappák mérete
 Select a file to look at it = Jelöljön ki egy fájlt a megtekintéshez
 Windows cannot play this file = A Windows nem tudja lejátszani ezt a fájlt
+Close tab = Lap bezárása
+Close other tabs = A többi lap bezárása
+Close tabs to the right = Jobbra lévő lapok bezárása
+Duplicate tab = Lap duplikálása
+Reopen closed tab = Bezárt lap újbóli megnyitása
+Copy address = Cím másolása
+Edit address = Cím szerkesztése
+Rotate left = Forgatás balra
+Rotate right = Forgatás jobbra
+Full screen = Teljes képernyő
+triangles = háromszög

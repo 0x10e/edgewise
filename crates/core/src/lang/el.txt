@@ -976,3 +976,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = Μεγέθη φακέλων
 Select a file to look at it = Επιλέξτε ένα αρχείο για να το δείτε
 Windows cannot play this file = Τα Windows δεν μπορούν να αναπαράγουν αυτό το αρχείο
+Close tab = Κλείσιμο καρτέλας
+Close other tabs = Κλείσιμο άλλων καρτελών
+Close tabs to the right = Κλείσιμο καρτελών στα δεξιά
+Duplicate tab = Δημιουργία διπλότυπου καρτέλας
+Reopen closed tab = Εκ νέου άνοιγμα κλειστής καρτέλας
+Copy address = Αντιγραφή διεύθυνσης
+Edit address = Επεξεργασία διεύθυνσης
+Rotate left = Περιστροφή αριστερά
+Rotate right = Περιστροφή δεξιά
+Full screen = Πλήρης οθόνη
+triangles = τρίγωνα

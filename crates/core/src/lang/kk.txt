@@ -977,3 +977,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = Қалталардың өлшемі
 Select a file to look at it = Көру үшін файлды таңдаңыз
 Windows cannot play this file = Windows бұл файлды ойната алмайды
+Close tab = Қойындыны жабу
+Close other tabs = Басқа қойындыларды жабу
+Close tabs to the right = Оң жақтағы қойындыларды жабу
+Duplicate tab = Қойындыны қайталау
+Reopen closed tab = Жабылған қойындыны қайта ашу
+Copy address = Мекенжайды көшіру
+Edit address = Мекенжайды өңдеу
+Rotate left = Солға бұру
+Rotate right = Оңға бұру
+Full screen = Толық экран
+triangles = үшбұрыш

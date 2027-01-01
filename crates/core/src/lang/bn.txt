@@ -975,3 +975,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = ফোল্ডারের আকার
 Select a file to look at it = দেখতে একটি ফাইল নির্বাচন করুন
 Windows cannot play this file = Windows এই ফাইল চালাতে পারে না
+Close tab = ট্যাব বন্ধ করো
+Close other tabs = অন্য ট্যাবগুলো বন্ধ করো
+Close tabs to the right = ডানদিকের ট্যাবগুলো বন্ধ করো
+Duplicate tab = ট্যাবের প্রতিলিপি করো
+Reopen closed tab = বন্ধ করা ট্যাব আবার খোলো
+Copy address = ঠিকানা কপি করো
+Edit address = ঠিকানা সম্পাদনা করো
+Rotate left = বাঁয়ে ঘোরাও
+Rotate right = ডানে ঘোরাও
+Full screen = ফুল স্ক্রিন
+triangles = ত্রিভুজ

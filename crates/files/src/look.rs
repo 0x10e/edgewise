@@ -87,6 +87,8 @@ pub enum Sign {
     Lines,
     Filter,
     Details,
+    /// One of the typeface after all.
+    Glyph(char),
 }
 /// Draw a sign of 16×16 in the middle of `a`: most of it in `line`, what matters in `accent`.
 pub fn sign(p: &Painter, s: Sign, a: Rect, line: Color, accent: Color) {
@@ -95,6 +97,7 @@ pub fn sign(p: &Painter, s: Sign, a: Rect, line: Color, accent: Color) {
     let go = |points: &[(f32, f32)], c: Color| p.line(&points.iter().map(|q| at(q.0, q.1)).collect::<Vec<_>>(), 1.0, c);
     let frame = |u: f32, v: f32, w: f32, h: f32, r: f32, c: Color| p.stroke(rect(x + u, y + v, w, h), r, 1.0, c);
     match s {
+        Sign::Glyph(g) => p.icon(g, a, 16.0, line),
         Sign::New => {
             p.arc(x + 8.0, y + 8.0, 7.0, 1.0, 0.0, 1.0, line);
             go(&[(8.0, 4.8), (8.0, 11.2)], accent);

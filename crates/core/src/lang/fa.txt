@@ -981,3 +981,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = اندازهٔ پوشه‌ها
 Select a file to look at it = برای دیدن، یک پرونده انتخاب کنید
 Windows cannot play this file = Windows نمی‌تواند این پرونده را پخش کند
+Close tab = بستن زبانه
+Close other tabs = بستن زبانه‌های دیگر
+Close tabs to the right = بستن زبانه‌های سمت راست
+Duplicate tab = تکثیر زبانه
+Reopen closed tab = باز کردن دوباره زبانه بسته‌شده
+Copy address = کپی نشانی
+Edit address = ویرایش نشانی
+Rotate left = چرخش به چپ
+Rotate right = چرخش به راست
+Full screen = تمام‌صفحه
+triangles = مثلث

@@ -16,6 +16,13 @@ pub fn set_flag(name: &str, on: bool) {
     let _ = util::reg_set_u32(HKEY_CURRENT_USER, KEY, name, on as u32);
 }
 
+pub fn number(name: &str, or: u32) -> u32 {
+    util::reg_u32(HKEY_CURRENT_USER, KEY, name).unwrap_or(or)
+}
+pub fn set_number(name: &str, v: u32) {
+    let _ = util::reg_set_u32(HKEY_CURRENT_USER, KEY, name, v);
+}
+
 /// For trying things out: windows go to this point, on a screen or not, and nothing is remembered.
 fn aside() -> Option<(i32, i32)> {
     let v = std::env::var("EDGEWISE_PLACE").ok()?;

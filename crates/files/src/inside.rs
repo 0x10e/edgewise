@@ -1,4 +1,5 @@
 //! Reads files for the preview, away from the window, and only as much of them as it shows.
+use crate::model::Model;
 use crate::sizes::{decimal, short, size};
 use smooth_core::papers::{self, Block, Deck, Table, Zip};
 use smooth_platform::image::{self, Pixels};
@@ -33,6 +34,7 @@ pub enum Got {
     Deck(Deck),
     Paper(Vec<Block>),
     Table(Table),
+    Solid(Box<Model>),
     Text(String),
     List(Vec<(String, String)>),
     /// The program that shows it, if it may.
@@ -94,13 +96,30 @@ fn known(path: &str, max: u32, say: &dyn Fn(Got), wants: &Receiver<Want>) -> Opt
         say(Got::Film(MediaSource::CreateFromStorageFile(&file).ok()?, cover, names));
         return Some(());
     }
+    if matches!(e.as_str(), "svg" | "svgz") {
+        // One that cannot be drawn is text like any other.
+        let d = File::open(path).ok().and_then(|f| bytes(f, 32 << 20)).and_then(|b| smooth_core::svg::read(&b));
+        // Small ones are made large, as there is nothing in them that could get worse.
+        let side = |s: (f32, f32)| if s.0.max(s.1) > 512.0 { 2048 } else { 1024 };
+        if let Some((d, p)) = d.and_then(|d| image::drawn(&d, side(d.size).min(max)).inspect_err(|e| eprintln!("cannot draw a picture: {e}")).ok().map(|p| (d, p))) {
+            say(Got::Picture(vec![(p, 0)], (d.size.0.round() as u32, d.size.1.round() as u32)));
+            return Some(());
+        }
+    }
+    if among(smooth_core::solid::ENDINGS, &e) {
+        // What cannot be read may still have something that shows it, or a small picture.
+        if let Some(m) = Model::load(path, &e) {
+            say(Got::Solid(Box::new(m)));
+            return Some(());
+        }
+    }
     match e.as_str() {
         "pdf" | "ai" => return pdf(path, say, wants),
         "pptx" | "pptm" | "ppsx" | "ppsm" | "potx" | "docx" | "docm" | "dotx" | "xlsx" | "xlsm" | "xltx" => {
             let mut z = Zip::open(File::open(path).ok()?)?;
             say(match &e[..1] {
-                "p" => Got::Deck(papers::deck(&mut z)?),
-                "d" => Got::Paper(papers::document(&mut z)?),
+                "p" => Got::Deck(papers::deck(&mut z, mark())?),
+                "d" => Got::Paper(papers::document(&mut z, mark())?),
                 _ => Got::Table(papers::sheet(&mut z, 0, mark())?),
             });
             while let Ok(w) = wants.recv() {
@@ -189,6 +208,11 @@ fn render(d: &PdfDocument, page: u32, width: u32) -> Result<Pixels> {
     image::decode(&b, 0)
 }
 
+/// All of a file, if it is not too much.
+fn bytes(f: File, most: u64) -> Option<Vec<u8>> {
+    let mut b = vec![];
+    (f.take(most + 1).read_to_end(&mut b).ok()? as u64 <= most).then_some(b)
+}
 /// The beginning of a file that is text.
 fn text(path: &str) -> Option<String> {
     let mut b = vec![];

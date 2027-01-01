@@ -490,6 +490,15 @@ done by Windows, and can be undone with Ctrl+Z as always. Names come from the te
   the index at once, and is then counted again in a thread that only gets what nobody else wants of the processor and the drive. It stops when the folder is
   left. Nothing is counted on a network or in a cloud, where it would mean to download.
 - **Search** (`search.rs`). The answers of the index are there at once; then the folders themselves are looked through, as the index may be a day old.
+- **The menu of the right button** (`menu.rs`, `frame/context.rs`). Windows 11 only shows its own in `explorer.exe`. In any other program the folder view has the
+  older one: the part that draws the new one asks which process it is in. So a subclass of the view catches `WM_CONTEXTMENU` (`NM_RCLICK` for the tree), and
+  Edgewise draws the menu. Its entries are read from the `IContextMenu` of the view and carried out by it. Those of apps made for Windows 11 are in there with their class
+  in braces as the verb. *Show more options* lets the message through. The first `QueryContextMenu` of a process takes 300 ms and lacks the entries of apps, so one is asked for in
+  advance, on a thread and then, once nobody would notice, in the window itself.
+- **Folders stay in the window.** What is opened in the list is caught in `OnDefaultCommand`. Everything else runs the command Windows has for folders, which starts Edgewise once
+  more: that process sees that its parent is a file window, hands it the path (`WM_COPYDATA`) and ends.
+- **Movement** (`flow.rs`) goes by the clock of the compositor for the screen the window is on, not by a timer, so a list glides with every picture that screen shows.
+- **Deleting** runs on a thread with an `IFileOperation` of its own. The window can go before it is done; the process stays until then.
 - The dark list needs a word in the property bag of the view (`RibbonVisible`): without it Windows draws results white, as it does in old programs.
 
 ### Quick preview

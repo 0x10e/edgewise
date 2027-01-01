@@ -973,3 +973,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = Размеры папок
 Select a file to look at it = Выберите файл для просмотра
 Windows cannot play this file = Windows не может воспроизвести этот файл
+Close tab = Закрыть вкладку
+Close other tabs = Закрыть другие вкладки
+Close tabs to the right = Закрыть вкладки справа
+Duplicate tab = Дублировать вкладку
+Reopen closed tab = Открыть закрытую вкладку
+Copy address = Копировать адрес
+Edit address = Изменить адрес
+Rotate left = Повернуть влево
+Rotate right = Повернуть вправо
+Full screen = Полный экран
+triangles = треугольников

@@ -976,3 +976,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = Kaustade suurused
 Select a file to look at it = Vali fail, mida vaadata
 Windows cannot play this file = Windows ei saa seda faili esitada
+Close tab = Sule vahekaart
+Close other tabs = Sule muud vahekaardid
+Close tabs to the right = Sule parempoolsed vahekaardid
+Duplicate tab = Dubleeri vahekaart
+Reopen closed tab = Ava suletud vahekaart uuesti
+Copy address = Kopeeri aadress
+Edit address = Redigeeri aadressi
+Rotate left = Pööra vasakule
+Rotate right = Pööra paremale
+Full screen = Täisekraan
+triangles = kolmnurka

@@ -1,10 +1,15 @@
 //! The window: tabs, the address, the commands, and around what Windows brings along.
+mod context;
+
 use crate::browser::*;
 use crate::flow::{motion, Beat};
 use crate::flyout::{choose, style, Icon, Item, Tip};
+use crate::glide::{is, list_at, Glide};
 use crate::look::{sign, Look, Sign};
+use crate::menu::Menu;
 use crate::peek::{Peek, ASKS};
 use crate::sizes::SIZED;
+use crate::stage::Stage;
 use crate::words::{bare, Words};
 use smooth_compose::{Align, Bitmap, Gfx, Layer, Painter, TextStyle};
 use smooth_core::i18n::tr;
@@ -19,9 +24,10 @@ use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::System::DataExchange::IsClipboardFormatAvailable;
+use windows::Win32::System::DataExchange::{IsClipboardFormatAvailable, COPYDATASTRUCT};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::*;
+use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::HiDpi::*;
@@ -39,6 +45,8 @@ const TOP: f32 = STRIP + ROW + 1.0 + 46.0 + 1.0;
 const CAPTION: f32 = 46.0;
 const TAB: f32 = 240.0;
 /// The next picture of something that moves.
+const HANDED: usize = 0x6564_6765;
+const HANDS: u32 = WM_APP + 5;
 const MOVES: u32 = WM_APP + 51;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Hit {
@@ -69,9 +77,38 @@ enum Hit {
     Filter,
     More,
     Details,
+    /// Something that only what is selected, or this place, can do.
+    Offer(usize),
 }
 #[derive(Clone)]
 enum Do {
+    /// An entry of the menu Windows has, by its number.
+    Run(Rc<Menu>, u32),
+    /// The older menu, where the right button was pressed.
+    Classic(HWND, LPARAM),
+    Older(Rc<Menu>, POINT),
+    Open,
+    OpenWindow(IShellItem),
+    Rename,
+    Delete,
+    Zip,
+    Refresh,
+    Steps(isize),
+    CloseTab(usize),
+    CloseOthers(usize),
+    CloseRight(usize),
+    Twin(usize),
+    Reopen,
+    OpenTab(IShellItem),
+    CopyAddress(String),
+    EditAddress,
+    /// By the name every menu knows it by: with what is selected, and with the place itself.
+    Verb(PCSTR),
+    Place(PCSTR),
+    RestoreAll,
+    Drive(bool),
+    Panel,
+    Full,
     Go(IShellItem),
     Folder,
     Shortcut,
@@ -141,6 +178,24 @@ pub struct Frame {
     /// Where each tab is drawn: it glides to its place.
     lanes: RefCell<Vec<(usize, f32, f32)>>,
     last: Cell<Instant>,
+    /// Whether any of these is not where it belongs yet.
+    eases: Cell<bool>,
+    glide: Glide,
+    /// What is left of a turn of the wheel that is not a whole notch yet.
+    turned: Cell<i32>,
+    stage: Option<Stage>,
+    /// The tab that can be seen.
+    front: Cell<usize>,
+    /// What the open tab can do besides, with its sign and its name.
+    offers: RefCell<Vec<(char, String, Do)>>,
+    /// Where tabs were that are closed.
+    closed: RefCell<Vec<IShellItem>>,
+    /// What programs that were started from here want to show.
+    handed: RefCell<Vec<String>>,
+    /// How far the menus of Windows are made ready.
+    warm: Cell<u32>,
+    /// What the window was like before it filled the screen.
+    full: Cell<Option<(WINDOWPLACEMENT, isize)>>,
 }
 
 impl Frame {
@@ -169,9 +224,11 @@ impl Frame {
             target.SetRoot(&root)?;
             let top = gfx.layer()?;
             root.Children()?.InsertAtTop(&top.visual)?;
+            let stage = Stage::new(&gfx, h).ok();
             let ways = Rc::new(Ways::default());
             ways.tree.set(crate::place::flag("tree", true));
             ways.preview.set(crate::place::flag("preview", false));
+            ways.details.set(crate::place::flag("details", false));
             let f = Rc::new(Frame {
                 h,
                 gfx,
@@ -199,9 +256,20 @@ impl Frame {
                 glow: Default::default(),
                 lanes: Default::default(),
                 last: Cell::new(Instant::now()),
+                eases: Cell::new(false),
+                glide: Glide::default(),
+                turned: Cell::new(0),
+                stage,
+                front: Cell::new(0),
+                offers: Default::default(),
+                closed: Default::default(),
+                handed: Default::default(),
+                warm: Cell::new(0),
+                full: Cell::new(None),
             });
             SetWindowLongPtrW(h, GWLP_USERDATA, Rc::as_ptr(&f) as isize);
             f.dress();
+            let _ = crate::drop::Drops::put(h, Rc::downgrade(&f));
             SetWindowPos(h, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)?;
             if let Ok(i) = item(&util::system("")) {
                 crate::sizes::ON.store(crate::place::flag("sizes", true), std::sync::atomic::Ordering::Relaxed);
@@ -217,6 +285,7 @@ impl Frame {
             f.show_tab(0);
             // When everything else is done.
             SetTimer(Some(h), 3, 5000, None);
+            SetTimer(Some(h), 5, 1200, None);
             Ok(f)
         }
     }
@@ -263,6 +332,36 @@ impl Frame {
             self.show_tab(n);
         }
     }
+    /// Go into the folder that is selected. Several open beside each other, and never another window.
+    fn go_in(&self, b: &Browser) {
+        match &b.selected_folders()[..] {
+            [one] => {
+                let _ = b.go(one);
+            }
+            all => all.iter().for_each(|i| self.add(i, false)),
+        }
+    }
+    /// Programs and entries of menus that were started from here want to show this.
+    fn show(&self, paths: &[String]) {
+        for p in paths {
+            let file = p.strip_prefix("/select,").and_then(|p| item(&crate::place::expand(p)).ok());
+            let to = match &file {
+                Some(f) => unsafe { f.GetParent() }.ok(),
+                None => item(&crate::place::expand(p)).ok(),
+            };
+            let (Some(to), Some(t)) = (to, self.tab()) else { continue };
+            // "Open" in the older menu comes this way too.
+            let same = |i: &IShellItem| unsafe { i.Compare(&to, SICHINT_CANONICAL.0 as u32) }.is_ok_and(|d| d == 0);
+            if paths.len() == 1 && file.is_none() && matches!(&t.b.selected_folders()[..], [one] if same(one)) {
+                let _ = t.b.go(&to);
+                continue;
+            }
+            self.add(&to, true);
+            if let Some(f) = file {
+                self.select(f);
+            }
+        }
+    }
     /// Select this as soon as its folder is there.
     pub fn select(&self, i: IShellItem) {
         if let Some(t) = self.tab() {
@@ -273,6 +372,13 @@ impl Frame {
         self.stop_typing();
         let all = self.tabs.borrow().clone();
         let n = n.min(all.len().saturating_sub(1));
+        let id = all.get(n).map_or(0, |t| t.id);
+        let was = self.front.replace(id);
+        let moves = was != 0 && was != id;
+        if moves {
+            self.hold(self.body());
+        }
+        self.glide.stop();
         self.at.set(n);
         for (i, t) in all.iter().enumerate() {
             if i == n {
@@ -285,6 +391,10 @@ impl Frame {
         if let Some(t) = all.get(n) {
             t.b.focus();
         }
+        if moves {
+            let _ = unsafe { RedrawWindow(Some(self.h), None, None, RDW_UPDATENOW | RDW_ALLCHILDREN) };
+            self.change();
+        }
         self.follow();
     }
     fn close_tab(&self, n: usize) {
@@ -294,6 +404,7 @@ impl Frame {
         }
         // The folder view says goodbye while it goes, so nothing may be held then.
         let gone = self.tabs.borrow_mut().remove(n);
+        self.closed.borrow_mut().extend(gone.b.place());
         self.counted();
         let at = self.at.get();
         self.show_tab(if n < at { at - 1 } else { at });
@@ -308,14 +419,57 @@ impl Frame {
         let title = format!("{} - {}", t.name.borrow(), self.words.frame(50003, "File Explorer"));
         let _ = unsafe { SetWindowTextW(self.h, &HSTRING::from(title)) };
     }
+    /// What can be seen there stays in sight until `change` or `let_go`, whatever happens below it.
+    fn hold(&self, r: RECT) {
+        if let Some(s) = self.stage.as_ref().filter(|_| !self.motion.get().reduced && unsafe { IsWindowVisible(self.h).as_bool() && !IsIconic(self.h).as_bool() }) {
+            s.hold(r);
+            // Nothing that takes this long may be hidden behind what was.
+            unsafe { SetTimer(Some(self.h), 4, 1500, None) };
+        }
+    }
+    /// Show what is there now at once: another tab or folder does not move in.
+    fn change(&self) {
+        if let Some(s) = &self.stage {
+            let _ = unsafe { KillTimer(Some(self.h), 4) };
+            s.clear();
+        }
+    }
+    fn let_go(&self) {
+        if let Some(s) = &self.stage {
+            match s.leave(&self.motion.get()) {
+                0 => {}
+                t => unsafe {
+                    SetTimer(Some(self.h), 4, t, None);
+                },
+            }
+        }
+    }
     fn told(&self, id: usize, what: isize) {
         let Some(n) = self.tabs.borrow().iter().position(|t| t.id == id) else { return };
         let t = self.tabs.borrow()[n].clone();
+        if what == Told::Leaves as isize {
+            if let Some(r) = t.b.list().filter(|_| n == self.at.get()) {
+                self.hold(r);
+            }
+            return;
+        }
+        if what == Told::Stays as isize {
+            return self.let_go();
+        }
         if what == Told::Arrived as isize {
             if !t.b.arrived() {
                 return;
             }
-            *t.name.borrow_mut() = t.b.title(&self.words);
+            let title = t.b.title(&self.words);
+            t.b.trodden(&title);
+            *t.name.borrow_mut() = title;
+            if t.b.hop() {
+                return;
+            }
+            if n == self.at.get() {
+                self.glide.stop();
+                self.change();
+            }
             *t.icon.borrow_mut() = t.b.place().and_then(|i| small_icon(&i));
             self.counted();
             if n == self.at.get() {
@@ -327,7 +481,7 @@ impl Frame {
             }
         } else if what == Told::Opens as isize {
             self.put_away();
-            t.b.open_selected();
+            self.go_in(&t.b);
         } else if what == Told::Found as isize {
             // Everything else that waits is between two helpings.
             if t.b.found() {
@@ -366,8 +520,65 @@ impl Frame {
         let old = self.gone.replace(on.then_some(p));
         drop(old);
     }
+    /// What is only there for some files and some places.
+    fn offer(&self) {
+        let Some(t) = self.tab() else { return };
+        let b = &t.b;
+        let (w, picked) = (&self.words, b.selected());
+        let ending = |i: &IShellItem| name(i, SIGDN_PARENTRELATIVEPARSING).rsplit_once('.').map(|e| e.1.to_lowercase()).unwrap_or_default();
+        let every = |of: &[&str]| !picked.is_empty() && picked.iter().all(|i| of.contains(&ending(i).as_str()));
+        let path = b.place().map(|i| name(&i, SIGDN_DESKTOPABSOLUTEPARSING).to_lowercase()).unwrap_or_default();
+        let mut all: Vec<(char, String, Do)> = vec![];
+        if path.contains(BIN) {
+            if picked.is_empty() {
+                if b.count(false) > 0 {
+                    all.push(('\u{e74d}', w.shell(31331, "Empty Recycle Bin"), Do::Place(s!("empty"))));
+                    all.push(('\u{e845}', w.shell(31333, "Restore all items"), Do::RestoreAll));
+                }
+            } else {
+                all.push(('\u{e845}', w.frame(49959, "Restore"), Do::Verb(s!("undelete"))));
+            }
+        } else if every(&["zip"]) || every(&["7z", "rar", "tar", "gz", "tgz", "bz2", "xz", "zst"]) && util::build() >= 22631 {
+            if picked.len() == 1 {
+                all.push(('\u{e8b7}', w.frame(50215, "Extract all"), Do::Verb(s!("extract"))));
+            }
+        } else if every(&["jpg", "jpeg", "png", "bmp", "gif", "tif", "tiff", "jfif"]) {
+            all.push(('\u{e7ad}', tr("Rotate right").into(), Do::Verb(s!("rotate90"))));
+            all.push(('\u{e80c}', tr("Rotate left").into(), Do::Verb(s!("rotate270"))));
+            if picked.len() == 1 {
+                all.push(('\u{e7f4}', w.frame(14416, "Set as background"), Do::Verb(s!("setdesktopwallpaper"))));
+            }
+        } else if let [d] = &picked[..] {
+            let d = name(d, SIGDN_FILESYSPATH);
+            // 2 can be taken out, 5 is for discs.
+            if d.len() == 3 && matches!(unsafe { windows::Win32::Storage::FileSystem::GetDriveTypeW(&HSTRING::from(d)) }, 2 | 5) {
+                all.push(('\u{e847}', tr("Eject").into(), Do::Verb(s!("eject"))));
+            }
+        }
+        *self.offers.borrow_mut() = all;
+    }
+    /// The place under this point of the window, if files can be dropped there, and lights it up.
+    pub fn takes_drop(&self, p: POINT) -> Option<(usize, IShellItem)> {
+        let (x, y) = (p.x as f32 / self.scale.get(), p.y as f32 / self.scale.get());
+        let hit = self.hit(x, y).filter(|_| x >= 0.0);
+        let to = match hit {
+            Some(Hit::Tab(n) | Hit::CloseTab(n)) => self.tabs.borrow().get(n).and_then(|t| Some((n, t.b.place()?))),
+            Some(Hit::Crumb(n)) => self.tab().and_then(|t| Some((CRUMBS + n, t.b.here.borrow().get(n).cloned()?))),
+            _ => None,
+        };
+        self.hover(hit.filter(|_| to.is_some()));
+        self.hush();
+        to
+    }
+    /// Files have been held over that for a while.
+    pub fn held_over(&self, n: usize) {
+        if n < CRUMBS && n != self.at.get() {
+            self.show_tab(n);
+        }
+    }
     /// The preview shows what is selected now.
     fn follow(&self) {
+        self.offer();
         let (Some(p), Some(t)) = (self.peek.borrow().clone(), self.tab()) else { return };
         p.comes_from(t.b.selected_at());
         p.look_at(t.b.selected().first().map(|i| (name(i, SIGDN_DESKTOPABSOLUTEPARSING), name(i, SIGDN_NORMALDISPLAY))));
@@ -509,6 +720,7 @@ impl Frame {
         let end = tabs.last().and_then(|t| lanes.iter().find(|a| a.0 == t.id)).map_or(8.0, |a| a.1 + a.2);
         let places = tabs.iter().enumerate().map(|(i, t)| (t.id, 8.0 + each * i as f32, each));
         if places.into_iter().any(|a| !lanes.contains(&a)) {
+            self.eases.set(true);
             self.beat.keep(self.h, MOVES, Duration::from_millis(60));
         }
         let plus = rect(end + 6.0, 9.0, 32.0, 26.0);
@@ -598,7 +810,7 @@ impl Frame {
             button(p, &mut x, s, "", false, on, h, spots);
         }
         bar(p, &mut x);
-        let at_home = t.and_then(|t| t.b.place()).is_some_and(|i| home(&i));
+        let at_home = t.and_then(|t| t.b.place()).is_some_and(|i| home(&i)) || t.is_some_and(|t| t.b.asked().is_some());
         let lines = if !at_home && t.and_then(|t| t.b.mode()).is_some_and(|m| m.0 == FVM_DETAILS) { Sign::Lines } else { Sign::View };
         // What does not fit any more is in the menu with the dots.
         let end = r.right() - 60.0 - 120.0;
@@ -607,6 +819,11 @@ impl Frame {
         {
             if (h != Hit::Filter || at_home) && x + p.measure(&text, 12.0, 400) + 70.0 < end {
                 button(p, &mut x, s, &text, true, on, h, spots);
+            }
+        }
+        for (i, (g, text, _)) in self.offers.borrow().iter().enumerate() {
+            if x + p.measure(text, 12.0, 400) + 70.0 < end {
+                button(p, &mut x, Sign::Glyph(*g), text, false, true, Hit::Offer(i), spots);
             }
         }
         bar(p, &mut x);
@@ -652,6 +869,7 @@ impl Frame {
             if let Some(h) = h.filter(|h| !self.glow.borrow().iter().any(|g| g.0 == *h)) {
                 self.glow.borrow_mut().push((h, 0.0));
             }
+            self.eases.set(true);
             self.beat.keep(self.h, MOVES, Duration::from_millis(60));
             if h.is_some() {
                 unsafe { SetTimer(Some(self.h), 1, 600, None) };
@@ -699,6 +917,7 @@ impl Frame {
             }
         }
         drop(tabs);
+        self.eases.set(moving);
         if moving {
             self.beat.keep(self.h, MOVES, Duration::from_millis(60));
         }
@@ -782,7 +1001,13 @@ impl Frame {
                     Hit::Paste => b.ground(s!("paste")),
                     Hit::Rename => b.rename(),
                     Hit::Share => b.verb(s!("Windows.ModernShare")),
-                    Hit::Delete => b.verb(s!("delete")),
+                    Hit::Delete => self.delete(b, false),
+                    Hit::Offer(n) => {
+                        let d = self.offers.borrow().get(n).map(|o| o.2.clone());
+                        if let Some(d) = d {
+                            self.carry_out(d);
+                        }
+                    }
                     Hit::Details => self.carry_out(Do::Preview),
                     Hit::Inside(_) | Hit::Hidden | Hit::New | Hit::Sort | Hit::View | Hit::Filter | Hit::More => self.menu(h, b),
                     _ => {}
@@ -790,21 +1015,72 @@ impl Frame {
             }
         }
     }
-    fn menu(&self, h: Hit, b: &Browser) {
-        self.hush();
-        let Some(r) = self.spots.borrow().iter().find(|s| s.1 == h).map(|s| s.0) else { return };
-        let w = &self.words;
-        let g = Icon::Glyph;
-        let all: Vec<Item<Do>> = match h {
+    fn delete(&self, b: &Browser, forever: bool) {
+        // A file that is being looked at could not be changed.
+        if let Some(p) = &*self.peek.borrow() {
+            p.leave();
+        }
+        b.delete(forever);
+    }
+    /// The menu of something that does something else when it is clicked.
+    fn more(&self, h: Hit, b: &Browser) -> Vec<Item<Do>> {
+        let (g, w) = (Icon::Glyph, &self.words);
+        let open = |i: IShellItem| Item::new(g('\u{e8a7}'), w.frame(3014, "Open in new tab"), Do::OpenTab(i));
+        match h {
+            Hit::Tab(n) | Hit::CloseTab(n) => {
+                let count = self.tabs.borrow().len();
+                vec![
+                    Item::new(g('\u{e711}'), tr("Close tab"), Do::CloseTab(n)).keys("Ctrl+W"),
+                    Item::new(Icon::None, tr("Close other tabs"), Do::CloseOthers(n)).usable(count > 1),
+                    Item::new(Icon::None, tr("Close tabs to the right"), Do::CloseRight(n)).usable(n + 1 < count),
+                    Item::line(),
+                    Item::new(g('\u{e8c8}'), tr("Duplicate tab"), Do::Twin(n)),
+                    Item::new(g('\u{e7a7}'), tr("Reopen closed tab"), Do::Reopen).keys("Ctrl+Shift+T").usable(!self.closed.borrow().is_empty()),
+                ]
+            }
+            Hit::Back | Hit::Forward => {
+                let mut all: Vec<_> = b.trail().into_iter().filter(|s| if h == Hit::Back { s.0 < 0 } else { s.0 > 0 }).collect();
+                // The nearest first, and as many as anybody would read.
+                all.sort_by_key(|s| s.0.abs());
+                all.into_iter().take(20).map(|(n, i, t)| Item::new(g(glyph(&i)), t, Do::Steps(n))).collect()
+            }
+            Hit::Up => b.over.borrow().clone().map(open).into_iter().collect(),
+            Hit::Crumb(_) | Hit::Address => {
+                let to = if let Hit::Crumb(n) = h { b.here.borrow().get(n).cloned() } else { b.place() };
+                let Some(to) = to else { return vec![] };
+                let text = name(&to, SIGDN_DESKTOPABSOLUTEEDITING);
+                vec![open(to), Item::line(), Item::new(g('\u{e8c8}'), tr("Copy address"), Do::CopyAddress(text)), Item::new(g('\u{e70f}'), tr("Edit address"), Do::EditAddress).keys("Alt+D")]
+            }
+            _ => vec![],
+        }
+    }
+    fn entries(&self, h: Hit, b: &Browser) -> Vec<Item<Do>> {
+        let (w, g) = (&self.words, Icon::Glyph);
+        match h {
             Hit::Inside(n) => {
-                let Some(i) = b.here.borrow().get(n).cloned() else { return };
+                let Some(i) = b.here.borrow().get(n).cloned() else { return vec![] };
                 folders(&i).into_iter().map(|f| Item::new(g(glyph(&f)), name(&f, SIGDN_NORMALDISPLAY), Do::Go(f))).collect()
             }
             Hit::Hidden => {
                 let seen = self.spots.borrow().iter().filter_map(|s| if let Hit::Crumb(n) = s.1 { Some(n) } else { None }).min().unwrap_or(0);
                 b.here.borrow()[..seen].iter().rev().map(|f| Item::new(g(glyph(f)), name(f, SIGDN_NORMALDISPLAY), Do::Go(f.clone()))).collect()
             }
-            Hit::New => vec![Item::new(g('\u{e8f4}'), bare(&w.frame(50221, "New folder")), Do::Folder).keys("Ctrl+Shift+N"), Item::new(g('\u{e71b}'), w.shell(30397, "Shortcut"), Do::Shortcut)],
+            Hit::New => {
+                let mut all = vec![Item::new(g('\u{e8f4}'), bare(&w.frame(50221, "New folder")), Do::Folder).keys("Ctrl+Shift+N"), Item::new(g('\u{e71b}'), w.shell(30397, "Shortcut"), Do::Shortcut)];
+                all.push(Item::line());
+                if let Ok(m) = b.menu(false).map(Rc::new) {
+                    // The folder and the shortcut have entries of their own here.
+                    let more = m.find("new").map(|e| m.inside(e.sub)).unwrap_or_default();
+                    all.extend(
+                        more.iter().filter(|e| !matches!(&*e.verb, "newfolder" | "newlink")).map(|e| Item::new(e.icon.clone().map_or(g('\u{e7c3}'), Icon::Picture), &e.text, Do::Run(m.clone(), e.id))),
+                    );
+                }
+                if all.len() == 3 {
+                    all.pop();
+                }
+                all
+            }
+            Hit::Tab(_) | Hit::CloseTab(_) | Hit::Back | Hit::Forward | Hit::Up | Hit::Crumb(_) | Hit::Address => self.more(h, b),
             Hit::Sort => {
                 let (by, up) = b.sorted().unwrap_or_default();
                 let group = b.grouped();
@@ -841,6 +1117,8 @@ impl Frame {
                 let s = shown();
                 all.push(Item::line());
                 all.push(Item::new(Icon::Sign(Sign::Details), bare(&w.frame(50224, "Preview pane")), Do::Preview).tick(self.ways.preview.get()).keys("Alt+P"));
+                all.push(Item::new(g('\u{e946}'), bare(&w.frame(50234, "Details pane")), Do::Panel).tick(self.ways.details.get()).keys("Alt+Shift+P"));
+                all.push(Item::new(g('\u{e740}'), tr("Full screen"), Do::Full).tick(self.full.get().is_some()).keys("F11"));
                 let peeks = crate::place::flag("peek", true);
                 if peeks {
                     all.push(Item::new(g('\u{e7b3}'), tr("Quick preview"), Do::Peek).keys("Alt+Space"));
@@ -868,7 +1146,18 @@ impl Frame {
             }
             _ => {
                 let some = b.count(true) > 0;
-                vec![
+                // What had no room among the commands is here.
+                let seen = |n: usize| self.spots.borrow().iter().any(|s| s.1 == Hit::Offer(n));
+                let mut all: Vec<_> = self.offers.borrow().iter().enumerate().filter(|(n, _)| !seen(*n)).map(|(_, (c, t, d))| Item::new(g(*c), t, d.clone())).collect();
+                if !all.is_empty() {
+                    all.push(Item::line());
+                }
+                if b.place().is_some_and(|i| name(&i, SIGDN_DESKTOPABSOLUTEPARSING).eq_ignore_ascii_case(&THIS_PC[8..])) {
+                    all.push(Item::new(g('\u{e8ce}'), w.shell(31300, "Map network drive"), Do::Drive(true)));
+                    all.push(Item::new(g('\u{e8cd}'), w.shell(31304, "Disconnect network drive"), Do::Drive(false)));
+                    all.push(Item::line());
+                }
+                all.extend([
                     Item::new(g('\u{e7a7}'), bare(&w.frame(50229, "Undo")), Do::Undo).keys("Ctrl+Z"),
                     Item::line(),
                     Item::new(g('\u{e718}'), w.shell(51601, "Pin to Quick access"), Do::Pin).usable(b.selected_folder().is_some() || !some),
@@ -880,9 +1169,15 @@ impl Frame {
                     Item::line(),
                     Item::new(g('\u{e946}'), bare(&w.frame(50222, "Properties")), Do::About).keys("Alt+Enter"),
                     Item::new(g('\u{e713}'), w.shell(37459, "Options"), Do::Options),
-                ]
+                ]);
+                all
             }
-        };
+        }
+    }
+    fn menu(&self, h: Hit, b: &Browser) {
+        self.hush();
+        let Some(r) = self.spots.borrow().iter().find(|s| s.1 == h).map(|s| s.0) else { return };
+        let all = self.entries(h, b);
         if all.is_empty() {
             return;
         }
@@ -903,6 +1198,55 @@ impl Frame {
             Do::Go(i) => {
                 let _ = b.go(&i);
             }
+            Do::Run(m, id) => m.run(id),
+            Do::Classic(h, at) => classic(h, at),
+            Do::Older(m, p) => m.show(self.h, p),
+            Do::Open => self.go_in(b),
+            Do::OpenWindow(i) => crate::another(&name(&i, SIGDN_DESKTOPABSOLUTEPARSING)),
+            Do::Rename => b.rename(),
+            Do::Delete => self.delete(b, false),
+            Do::Zip => {
+                let _ = b.zip();
+            }
+            Do::Refresh => b.refresh(),
+            Do::Steps(n) => b.back_by(n),
+            Do::CloseTab(n) => self.close_tab(n),
+            Do::CloseOthers(n) | Do::CloseRight(n) => {
+                let keep = self.tabs.borrow().get(n).map(|t| t.id);
+                let others = matches!(d, Do::CloseOthers(_));
+                for i in (0..self.tabs.borrow().len()).rev() {
+                    if i > n || others && self.tabs.borrow().get(i).map(|t| t.id) != keep {
+                        self.close_tab(i);
+                    }
+                }
+            }
+            Do::Twin(n) => {
+                let to = self.tabs.borrow().get(n).and_then(|t| t.b.place());
+                if let Some(i) = to {
+                    self.add(&i, true);
+                }
+            }
+            Do::Reopen => {
+                let to = self.closed.borrow_mut().pop();
+                if let Some(i) = to {
+                    self.add(&i, true);
+                }
+            }
+            Do::OpenTab(i) => self.add(&i, false),
+            Do::CopyAddress(t) => {
+                smooth_platform::clipboard::write(util::id(self.h), &smooth_platform::clipboard::Clip::Text(t));
+            }
+            Do::EditAddress => self.start_typing(Typed::Address),
+            Do::Verb(v) => b.verb(v),
+            Do::Place(v) => b.place_verb(v),
+            Do::RestoreAll => {
+                b.select(false);
+                b.verb(s!("undelete"));
+            }
+            Do::Drive(on) => unsafe {
+                let _ = if on { windows::Win32::NetworkManagement::WNet::WNetConnectionDialog(self.h, 1) } else { windows::Win32::NetworkManagement::WNet::WNetDisconnectDialog(Some(self.h), 1) };
+            },
+            Do::Full => self.fill_screen(),
             Do::Folder => b.ground(s!("NewFolder")),
             Do::Shortcut => b.ground(s!("NewLink")),
             Do::Mode(m, s) => b.set_mode(m, s),
@@ -918,8 +1262,12 @@ impl Frame {
             Do::GroupBy(k) => b.group(k, b.grouped().is_none_or(|g| g.1)),
             Do::GroupUpwards(up) => b.group(b.grouped().map(|g| g.0), up),
             Do::Only(f) => b.filter(f),
-            Do::Preview | Do::Tree => {
-                let (w, n) = if matches!(d, Do::Tree) { (&self.ways.tree, "tree") } else { (&self.ways.preview, "preview") };
+            Do::Preview | Do::Tree | Do::Panel => {
+                let (w, n) = match d {
+                    Do::Tree => (&self.ways.tree, "tree"),
+                    Do::Panel => (&self.ways.details, "details"),
+                    _ => (&self.ways.preview, "preview"),
+                };
                 w.set(!w.get());
                 crate::place::set_flag(n, w.get());
                 for t in self.tabs.borrow().clone() {
@@ -945,11 +1293,8 @@ impl Frame {
             Do::Pin => {
                 if b.count(true) > 0 {
                     b.verb(s!("pintohome"));
-                } else if let Some(i) = b.place() {
-                    let _ = unsafe {
-                        i.BindToHandler::<_, IContextMenu>(None, &BHID_SFUIObject)
-                            .and_then(|m| m.InvokeCommand(&CMINVOKECOMMANDINFO { cbSize: size_of::<CMINVOKECOMMANDINFO>() as u32, hwnd: self.h, lpVerb: s!("pintohome"), ..Default::default() }))
-                    };
+                } else {
+                    b.place_verb(s!("pintohome"));
                 }
             }
             Do::Path => b.verb(s!("copyaspath")),
@@ -972,6 +1317,31 @@ impl Frame {
             }
         }
         self.paint();
+    }
+
+    /// All of the screen, or what it was before.
+    fn fill_screen(&self) {
+        unsafe {
+            match self.full.take() {
+                Some((p, style)) => {
+                    SetWindowLongPtrW(self.h, GWL_STYLE, style);
+                    let _ = SetWindowPlacement(self.h, &p);
+                    let _ = SetWindowPos(self.h, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
+                }
+                None => {
+                    let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+                    let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+                    if GetWindowPlacement(self.h, &mut p).is_err() || !GetMonitorInfoW(MonitorFromWindow(self.h, MONITOR_DEFAULTTONEAREST), &mut m).as_bool() {
+                        return;
+                    }
+                    let style = GetWindowLongPtrW(self.h, GWL_STYLE);
+                    self.full.set(Some((p, style)));
+                    SetWindowLongPtrW(self.h, GWL_STYLE, style & !((WS_OVERLAPPEDWINDOW.0 | WS_MAXIMIZE.0) as isize));
+                    let r = m.rcMonitor;
+                    let _ = SetWindowPos(self.h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_NOZORDER);
+                }
+            }
+        }
     }
 
     // Typing an address or something to look for.
@@ -1069,11 +1439,7 @@ impl Frame {
         let (ctrl, shift, alt) = (held(VK_CONTROL), held(VK_SHIFT), held(VK_MENU));
         let Some(t) = self.tab() else { return false };
         // While a file gets a new name the keys are for that.
-        let naming = unsafe {
-            let mut c = [0u16; 16];
-            let n = GetClassNameW(GetFocus(), &mut c) as usize;
-            c[..n] == *w!("Edit").as_wide()
-        };
+        let naming = is(unsafe { GetFocus() }, "Edit");
         let count = self.tabs.borrow().len();
         match (ctrl, shift, alt, k) {
             (true, false, false, VK_T) => self.press(Hit::NewTab),
@@ -1083,6 +1449,27 @@ impl Frame {
                 crate::another(&p);
             }
             (true, true, false, VK_N) => self.carry_out(Do::Folder),
+            (true, true, false, VK_T) => self.carry_out(Do::Reopen),
+            (true, true, false, VIRTUAL_KEY(n @ 0x31..=0x38)) if !naming => {
+                let (m, s) = MODES[(n - 0x31) as usize];
+                self.carry_out(Do::Mode(m, s));
+            }
+            (true, true, false, VK_C) if !naming && t.b.count(true) > 0 => self.carry_out(Do::Path),
+            (true, true, false, VK_E) => t.b.unfold_here(),
+            (false, true, true, VK_P) => self.carry_out(Do::Panel),
+            (false, false, false, VK_F11) => self.fill_screen(),
+            (false, false, true, VK_HOME) => {
+                if let Ok(i) = start() {
+                    let _ = t.b.go(&i);
+                }
+            }
+            (false, false, true, VK_RETURN) if !naming && self.edit.get().is_none() => self.carry_out(Do::About),
+            // Not in the tree: what is selected there is something else.
+            (false, _, false, VK_DELETE) | (true, false, false, VK_D) if !naming && list_at(m.hwnd).is_some() => {
+                if t.b.count(true) > 0 {
+                    self.delete(&t.b, shift);
+                }
+            }
             (true, _, false, VK_TAB) => self.show_tab((self.at.get() + if shift { count - 1 } else { 1 }) % count),
             (true, false, false, VK_L) | (false, false, true, VK_D) | (false, false, false, VK_F4) => self.start_typing(Typed::Address),
             (true, false, false, VK_F | VK_E) | (false, false, false, VK_F3) => self.start_typing(Typed::Search),
@@ -1125,19 +1512,37 @@ impl Frame {
         unsafe {
             match m {
                 TOLD => self.told(w.0, l.0),
+                CONTEXT => self.context(HWND(w.0 as _), l),
+                WM_COPYDATA => {
+                    let c = &*(l.0 as *const COPYDATASTRUCT);
+                    if c.dwData != HANDED || c.lpData.is_null() {
+                        return None;
+                    }
+                    let text = util::utf16(std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize));
+                    self.handed.borrow_mut().extend(text.lines().map(String::from));
+                    // Whoever sent it waits for the answer, and until then nothing of Windows can be used here.
+                    let _ = PostMessageW(Some(self.h), HANDS, WPARAM(0), LPARAM(0));
+                    return Some(LRESULT(1));
+                }
+                HANDS => self.show(&self.handed.take()),
                 ASKS if w.0 == 2 => {
                     let p = self.gone.take();
                     drop(p);
                 }
                 MOVES => {
                     self.beat.heard();
-                    self.move_on();
+                    if self.glide.step() {
+                        self.beat.keep(self.h, MOVES, Duration::from_millis(60));
+                    }
+                    if self.eases.get() {
+                        self.move_on();
+                    }
                 }
                 ASKS => {
                     if w.0 == 1 {
                         if let Some(t) = self.tab() {
-                            if t.b.selected_folder().is_some() {
-                                t.b.open_selected();
+                            if t.b.opens_here() {
+                                self.go_in(&t.b);
                             } else {
                                 t.b.verb(PCSTR::null());
                             }
@@ -1235,15 +1640,48 @@ impl Frame {
                 }
                 WM_MBUTTONUP => {
                     let (x, y) = dip(here());
-                    if let Some(Hit::Tab(n) | Hit::CloseTab(n)) = self.hit(x, y) {
-                        self.close_tab(n);
+                    let t = self.tab()?;
+                    let to = match self.hit(x, y) {
+                        Some(Hit::Tab(n) | Hit::CloseTab(n)) => {
+                            self.close_tab(n);
+                            None
+                        }
+                        Some(Hit::Crumb(n)) => t.b.here.borrow().get(n).cloned(),
+                        Some(Hit::Up) => t.b.over.borrow().clone(),
+                        Some(h @ (Hit::Back | Hit::Forward)) => t.b.trail().into_iter().find(|s| s.0 == if h == Hit::Back { -1 } else { 1 }).map(|s| s.1),
+                        _ => None,
+                    };
+                    if let Some(i) = to {
+                        self.add(&i, false);
+                        self.paint();
+                    }
+                }
+                WM_RBUTTONUP => {
+                    let (x, y) = dip(here());
+                    let (h, t) = (self.hit(x, y)?, self.tab()?);
+                    if matches!(h, Hit::Tab(_) | Hit::CloseTab(_) | Hit::Back | Hit::Forward | Hit::Up | Hit::Crumb(_) | Hit::Address) {
+                        self.menu(h, &t.b);
                     }
                 }
                 WM_TIMER if w.0 == 1 => self.say(),
+                WM_TIMER if w.0 == 4 => {
+                    let _ = KillTimer(Some(self.h), 4);
+                    if let Some(s) = &self.stage {
+                        s.clear();
+                    }
+                }
                 WM_TIMER if w.0 == 3 => {
                     let _ = KillTimer(Some(self.h), 3);
                     util::thread("index", smooth_platform::files::index::refresh);
                 }
+                WM_TIMER if w.0 == 5 => match self.warm.replace(self.warm.get() + 1) {
+                    0 => crate::menu::warm_up_aside(),
+                    n if n > 1 && (util::idle_seconds() >= 1 || GetForegroundWindow() != self.h) => {
+                        let _ = KillTimer(Some(self.h), 5);
+                        crate::menu::warm_up();
+                    }
+                    _ => {}
+                },
                 WM_APPCOMMAND => {
                     let t = self.tab()?;
                     match (l.0 >> 16) as u32 & 0xfff {
@@ -1301,6 +1739,9 @@ impl Frame {
                 }
                 WM_SIZE => {
                     self.stop_typing();
+                    if let Some(s) = &self.stage {
+                        s.clear();
+                    }
                     if let Some(t) = self.tab() {
                         t.b.resize(self.body());
                     }
@@ -1329,7 +1770,13 @@ impl Frame {
                 WM_CLOSE => {
                     self.hush();
                     self.put_away();
+                    if self.full.get().is_some() {
+                        self.fill_screen();
+                    }
+                    let _ = windows::Win32::System::Ole::RevokeDragDrop(self.h);
                     crate::place::remember(self.h);
+                    // It is gone for whoever closes it, however long Windows takes to put the folders away.
+                    let _ = ShowWindow(self.h, SW_HIDE);
                     self.stop_typing();
                     let all = std::mem::take(&mut *self.tabs.borrow_mut());
                     drop(all);
@@ -1351,6 +1798,34 @@ impl Frame {
         }
     }
 
+    /// The wheel over the files: they glide, and with Ctrl they get larger or smaller.
+    fn wheel(&self, m: &MSG) -> bool {
+        let (Some(t), turn, keys) = (self.tab(), (m.wParam.0 >> 16) as i16 as i32, m.wParam.0 as u32) else { return false };
+        if !t.b.holds(m.hwnd) {
+            return false;
+        }
+        if keys & MK_CONTROL.0 != 0 && list_at(m.hwnd).is_some() {
+            let all = self.turned.get() + turn;
+            self.turned.set(all % 120);
+            for _ in 0..(all / 120).abs() {
+                if let Some(r) = t.b.list() {
+                    self.hold(r);
+                }
+                if t.b.zoom(all > 0) {
+                    self.glide.stop();
+                }
+                self.let_go();
+            }
+            self.paint();
+            return true;
+        }
+        if keys & (MK_SHIFT.0 | MK_CONTROL.0) != 0 || !self.glide.wheel(m.hwnd, turn, &self.motion.get()) {
+            return false;
+        }
+        self.beat.keep(self.h, MOVES, Duration::from_millis(60));
+        true
+    }
+
     pub fn run(&self) {
         let mut m = MSG::default();
         unsafe {
@@ -1359,6 +1834,9 @@ impl Frame {
                     continue;
                 }
                 if (WM_KEYFIRST..=WM_KEYLAST).contains(&m.message) && self.tab().is_some_and(|t| t.b.holds(m.hwnd) && t.b.takes(&m)) {
+                    continue;
+                }
+                if m.message == WM_MOUSEWHEEL && self.wheel(&m) {
                     continue;
                 }
                 if m.message == WM_MBUTTONUP {
@@ -1374,6 +1852,12 @@ impl Frame {
         }
     }
 }
+/// The bin, by what its name has in it.
+const BIN: &str = "645ff040-5081-101b-9f08-00aa002f954e";
+/// Places in the address, among those where files can be dropped, count from here.
+const CRUMBS: usize = 10000;
+/// The looks of a folder in the order of their keys.
+const MODES: [(FOLDERVIEWMODE, i32); 8] = [(FVM_ICON, 256), (FVM_ICON, 96), (FVM_ICON, 48), (FVM_SMALLICON, 16), (FVM_LIST, 16), (FVM_DETAILS, 16), (FVM_TILE, 48), (FVM_CONTENT, 32)];
 /// The field that was typed into has lost the keyboard.
 const LEFT: u32 = TOLD + 1;
 
@@ -1392,9 +1876,7 @@ struct Can {
 /// The folder among the files that the middle button was pressed on.
 fn under(b: &Browser, m: &MSG) -> Option<IShellItem> {
     unsafe {
-        let mut c = [0u16; 16];
-        let n = GetClassNameW(m.hwnd, &mut c) as usize;
-        if !b.holds(m.hwnd) || c[..n] != *w!("DirectUIHWND").as_wide() {
+        if !b.holds(m.hwnd) || !is(m.hwnd, "DirectUIHWND") {
             return None;
         }
         // Selected first, the way a click does it: that is the only way the view tells what lies where.
@@ -1530,4 +2012,26 @@ unsafe extern "system" fn wnd(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT 
         }
     }
     DefWindowProcW(h, m, w, l)
+}
+
+/// Folders are also opened by the command Windows has for them, for which this program starts once more. If a file window did
+/// that, it shows them itself. Whether it does.
+pub fn hand_over(paths: &[String]) -> bool {
+    unsafe {
+        let Some(parent) = util::ancestry(GetCurrentProcessId()).get(1).copied() else { return false };
+        let text: Vec<u16> = paths.join("\n").encode_utf16().chain([0]).collect();
+        let data = COPYDATASTRUCT { dwData: HANDED, cbData: text.len() as u32 * 2, lpData: text.as_ptr() as _ };
+        let mut h = HWND::default();
+        while let Ok(next) = FindWindowExW(None, Some(h), w!("EdgewiseFiles"), None) {
+            h = next;
+            let mut pid = 0;
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            if pid == parent && IsWindowVisible(h).as_bool() {
+                let mut done = 0;
+                SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), LPARAM(&data as *const _ as isize), SMTO_ABORTIFHUNG, 3000, Some(&mut done));
+                return done == 1;
+            }
+        }
+    }
+    false
 }

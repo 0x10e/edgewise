@@ -977,3 +977,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = Grootte van mappen
 Select a file to look at it = Selecteer een bestand om het te bekijken
 Windows cannot play this file = Windows kan dit bestand niet afspelen
+Close tab = Tabblad sluiten
+Close other tabs = Andere tabbladen sluiten
+Close tabs to the right = Tabbladen aan de rechterkant sluiten
+Duplicate tab = Tabblad dupliceren
+Reopen closed tab = Gesloten tabblad opnieuw openen
+Copy address = Adres kopiëren
+Edit address = Adres bewerken
+Rotate left = Linksom draaien
+Rotate right = Rechtsom draaien
+Full screen = Volledig scherm
+triangles = driehoeken

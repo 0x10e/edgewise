@@ -978,3 +978,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = Mapju izmēri
 Select a file to look at it = Atlasiet failu, lai to apskatītu
 Windows cannot play this file = Windows nevar atskaņot šo failu
+Close tab = Aizvērt cilni
+Close other tabs = Aizvērt citas cilnes
+Close tabs to the right = Aizvērt cilnes pa labi
+Duplicate tab = Dublēt cilni
+Reopen closed tab = Atkārtoti atvērt aizvērto cilni
+Copy address = Kopēt adresi
+Edit address = Rediģēt adresi
+Rotate left = Pagriezt pa kreisi
+Rotate right = Pagriezt pa labi
+Full screen = Pilnekrāna režīms
+triangles = trijstūri

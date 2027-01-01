@@ -981,3 +981,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = أحجام المجلدات
 Select a file to look at it = حدّد ملفًا لمعاينته
 Windows cannot play this file = لا يمكن لـ Windows تشغيل هذا الملف
+Close tab = إغلاق علامة التبويب
+Close other tabs = إغلاق علامات التبويب الأخرى
+Close tabs to the right = إغلاق علامات التبويب إلى اليمين
+Duplicate tab = تكرار علامة التبويب
+Reopen closed tab = إعادة فتح علامة التبويب المغلقة
+Copy address = نسخ العنوان
+Edit address = تحرير العنوان
+Rotate left = تدوير إلى اليسار
+Rotate right = تدوير إلى اليمين
+Full screen = ملء الشاشة
+triangles = مثلثًا

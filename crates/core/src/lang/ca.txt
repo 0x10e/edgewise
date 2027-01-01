@@ -980,3 +980,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = Mides de les carpetes
 Select a file to look at it = Seleccioneu un fitxer per veure'l
 Windows cannot play this file = El Windows no pot reproduir aquest fitxer
+Close tab = Tanca la pestanya
+Close other tabs = Tanca les altres pestanyes
+Close tabs to the right = Tanca les pestanyes de la dreta
+Duplicate tab = Duplica la pestanya
+Reopen closed tab = Torna a obrir la pestanya tancada
+Copy address = Copia l'adreça
+Edit address = Edita l'adreça
+Rotate left = Gira a l'esquerra
+Rotate right = Gira a la dreta
+Full screen = Pantalla completa
+triangles = triangles

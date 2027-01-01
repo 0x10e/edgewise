@@ -978,3 +978,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = Velikosti map
 Select a file to look at it = Izberite datoteko za ogled
 Windows cannot play this file = Windows te datoteke ne more predvajati
+Close tab = Zapri zavihek
+Close other tabs = Zapri druge zavihke
+Close tabs to the right = Zapri zavihke na desni
+Duplicate tab = Podvoji zavihek
+Reopen closed tab = Znova odpri zaprti zavihek
+Copy address = Kopiraj naslov
+Edit address = Uredi naslov
+Rotate left = Zasukaj levo
+Rotate right = Zasukaj desno
+Full screen = Celozaslonski način
+triangles = trikotnikov

@@ -975,3 +975,14 @@ Alt+Space shows the selected file: pictures, films, music, PDF, slides and more 
 Sizes of folders = 資料夾大小
 Select a file to look at it = 選取檔案即可檢視
 Windows cannot play this file = Windows 無法播放此檔案
+Close tab = 關閉索引標籤
+Close other tabs = 關閉其他索引標籤
+Close tabs to the right = 關閉右側的索引標籤
+Duplicate tab = 複製索引標籤
+Reopen closed tab = 重新開啟已關閉的索引標籤
+Copy address = 複製地址
+Edit address = 編輯地址
+Rotate left = 向左旋轉
+Rotate right = 向右旋轉
+Full screen = 全螢幕
+triangles = 個三角形

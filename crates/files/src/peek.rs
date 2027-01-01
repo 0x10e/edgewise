@@ -2,9 +2,10 @@
 use crate::flow::{motion, Beat};
 use crate::inside::{self, Got, Want};
 use crate::look::Look;
+use crate::model::View;
 use smooth_compose::{Align, Bitmap, Gfx, Layer, Painter, TextStyle};
 use smooth_core::i18n::tr;
-use smooth_core::papers::{letters, Block, Deck, Para, Shape, Side, Table};
+use smooth_core::papers::{letters, Block, Deck, Para, Shape, Side, Table, ROW};
 use smooth_motion::{Motion, Spring};
 use smooth_platform::image::Pixels;
 use smooth_platform::util;
@@ -47,11 +48,14 @@ const STEP: u32 = WM_APP + 44;
 
 const TOP: f32 = 44.0;
 const BAR: f32 = 48.0;
+/// What the sound takes of it at the right end, without its sign.
+const LOUD: f32 = 112.0;
 /// One letter of code, and its line.
 const CODE: (f32, f32) = (13.0, 19.0);
-const ROW: f32 = 25.0;
 /// Between pages.
 const GAP: f32 = 14.0;
+/// How far it is scrolled.
+const KNOB: Color = Color { a: 0.7, ..rgb(0x808080) };
 /// A point on paper.
 const POINT_SIZE: f32 = 96.0 / 72.0;
 
@@ -63,6 +67,8 @@ enum Hit {
     Play,
     Mute,
     Seek,
+    /// How loud it is.
+    Loud,
     Thumb,
     Sheet(usize),
     Body,
@@ -111,11 +117,18 @@ enum Show {
     Deck(Deck),
     Paper(Vec<Block>),
     Table(Table, usize),
+    Solid(Box<View>),
     /// With the lines it has at a width of so many letters.
     Text(String, usize, Vec<(usize, usize)>),
     List(Vec<(String, String)>),
     Guest(Guest),
     Card(Option<Rc<Bitmap>>, Vec<String>),
+}
+
+/// White until its picture is there.
+struct Sheet {
+    layer: Layer,
+    done: bool,
 }
 
 /// On the way from one place to another.
@@ -142,6 +155,14 @@ pub struct Peek {
     layer: Layer,
     /// What plays has a layer of its own, as it changes all the time.
     bar: Layer,
+    /// Below the title. Pages and a picture on the move lie in here, painted once, and the compositor moves them.
+    view: ContainerVisual,
+    sheets: RefCell<HashMap<String, Sheet>>,
+    /// Where a long document is scrolled to, and the size this was painted in.
+    knob: Layer,
+    knobbed: Cell<(f32, f32)>,
+    /// The picture is on the move.
+    loose: Cell<bool>,
     motion: Motion,
     beat: Beat,
     flight: Cell<Option<Flight>>,
@@ -165,9 +186,15 @@ pub struct Peek {
     most: Cell<(f32, f32)>,
     /// How much larger a picture is than what fits, and what of it is in the middle.
     zoom: Cell<(f32, f32, f32)>,
+    /// Where these two are on their way to.
+    off_to: Cell<Option<(f32, f32)>>,
+    zoom_to: Cell<Option<(f32, f32, f32)>>,
+    eased: Cell<Instant>,
     spots: RefCell<Vec<(Rect, Hit)>>,
     hot: Cell<Option<Hit>>,
     down: Cell<Option<(Hit, f32, f32)>>,
+    /// It is the other button that is held.
+    aside: Cell<bool>,
     /// Where it was before it filled the screen.
     full: Cell<Option<RECT>>,
     volume: Cell<(f64, bool)>,
@@ -216,6 +243,10 @@ impl Peek {
             all.Children()?.InsertAtTop(&root)?;
             let (layer, bar) = (gfx.layer()?, gfx.layer()?);
             root.Children()?.InsertAtTop(&layer.visual)?;
+            let (view, knob) = (gfx.compositor.CreateContainerVisual()?, gfx.layer()?);
+            view.SetClip(&gfx.compositor.CreateInsetClip()?)?;
+            view.Children()?.InsertAtTop(&knob.visual)?;
+            root.Children()?.InsertAtTop(&view)?;
             root.Children()?.InsertAtTop(&bar.visual)?;
             let p = Rc::new(Peek {
                 h,
@@ -226,6 +257,11 @@ impl Peek {
                 plate,
                 layer,
                 bar,
+                view,
+                sheets: Default::default(),
+                knob,
+                knobbed: Default::default(),
+                loose: Cell::new(false),
                 motion: motion(),
                 beat: Beat::new(),
                 flight: Default::default(),
@@ -244,11 +280,16 @@ impl Peek {
                 off: Default::default(),
                 most: Default::default(),
                 zoom: Cell::new((1.0, 0.0, 0.0)),
+                off_to: Cell::new(None),
+                zoom_to: Cell::new(None),
+                eased: Cell::new(Instant::now()),
                 spots: Default::default(),
                 hot: Cell::new(None),
                 down: Cell::new(None),
+                aside: Cell::new(false),
                 full: Cell::new(None),
-                volume: Cell::new((1.0, false)),
+                // As it was the last time, whatever was played then.
+                volume: Cell::new((crate::place::number("volume", 100).min(100) as f64 / 100.0, crate::place::flag("muted", false))),
             });
             SetWindowLongPtrW(h, GWLP_USERDATA, Rc::as_ptr(&p) as isize);
             p.dress(p.look.get());
@@ -358,6 +399,14 @@ impl Peek {
                 let at = if let Show::Table(_, at) = &*self.show.borrow() { *at } else { 0 };
                 Show::Table(t, at)
             }
+            Got::Solid(m) => match self.layer.visual.cast().and_then(|v| View::new(&self.gfx, *m, &self.root, &v, &self.motion)) {
+                Ok(v) => {
+                    about = format!("{} {}", grouped(v.count()), tr("triangles"));
+                    self.stir();
+                    Show::Solid(Box::new(v))
+                }
+                Err(_) => Show::Card(None, vec![]),
+            },
             Got::Text(t) => Show::Text(t, 0, vec![]),
             Got::List(l) => Show::List(l),
             Got::Shown(id) => match self.guest(&id) {
@@ -372,6 +421,10 @@ impl Peek {
         if !same {
             self.off.set((0.0, 0.0));
             self.zoom.set((1.0, 0.0, 0.0));
+            self.off_to.set(None);
+            self.zoom_to.set(None);
+            self.loose.set(false);
+            self.clear(|_| false);
         }
         *self.show.borrow_mut() = show;
         let _ = unsafe { KillTimer(Some(self.h), 2) };
@@ -512,6 +565,7 @@ impl Peek {
             }
             Show::Paper(_) => (820f32.min(mw), mh),
             Show::Table(..) => (1000f32.min(mw), 680f32.min(mh)),
+            Show::Solid(_) => (880f32.min(mw), 660f32.min(mh)),
             Show::Text(t, ..) => {
                 let lines = t.lines().take(60).count() as f32;
                 (880f32.min(mw), (lines * CODE.1 + 40.0 + TOP).clamp(260.0, 760f32.min(mh)))
@@ -539,7 +593,8 @@ impl Peek {
                 let y = ((r.top + r.bottom - h) / 2).clamp(s.top, (s.bottom - h).max(s.top));
                 let to = RECT { left: x, top: y, right: x + w, bottom: y + h };
                 let from = if seen { now } else { self.small(to) };
-                match self.motion.panel().filter(|_| from != to) {
+                // Of the same size it still comes in softly.
+                match self.motion.panel() {
                     // On its way there already.
                     Some(_) if self.flight.get().is_some_and(|f| f.to == to) => {}
                     Some(spring) => self.fly(Flight { from, to, began: Instant::now(), spring, whole: !seen, home: false }),
@@ -624,6 +679,9 @@ impl Peek {
             Show::Guest(g) => {
                 let _ = self.seat(g, w, h);
             }
+            Show::Solid(v) => {
+                let _ = v.place(TOP * k, w * k, (h - TOP) * k, desk(&self.look.get()));
+            }
             _ => {}
         }
         self.paint();
@@ -656,7 +714,122 @@ impl Peek {
         let mut spots = vec![];
         let _ = self.layer.paint(w.max(1.0), h.max(1.0), self.scale.get(), |p| self.draw(p, w, h, &mut spots));
         *self.spots.borrow_mut() = spots;
+        self.lay();
         self.paint_bar();
+    }
+    /// It was scrolled or zoomed.
+    fn moved(&self) {
+        let what = match &*self.show.borrow() {
+            Show::Picture(all, _) if all.len() == 1 => Some(!self.loose.replace(true)),
+            Show::Pages(_) => Some(false),
+            _ => None,
+        };
+        // The first time it has to go from where it was painted.
+        if what.unwrap_or(true) {
+            self.paint();
+        } else {
+            self.lay();
+        }
+    }
+    /// Let go of the sheets that are not of this kind.
+    fn clear(&self, keep: impl Fn(&str) -> bool) {
+        self.sheets.borrow_mut().retain(|name, s| {
+            let keep = keep(name);
+            if !keep {
+                let _ = self.view.Children().and_then(|c| c.Remove(&s.layer.visual));
+            }
+            keep
+        });
+    }
+    /// Put everything that has a layer of its own where it belongs.
+    fn lay(&self) {
+        let ((w, h), k) = (self.size(), self.scale.get());
+        let a = rect(0.0, TOP, w, h - TOP);
+        let _ = self.view.SetOffset(Vector3 { X: 0.0, Y: (TOP * k).round(), Z: 0.0 });
+        let _ = self.view.SetSize(Vector2 { X: w * k, Y: a.h * k });
+        let mut knob = None;
+        match &*self.show.borrow() {
+            Show::Picture(all, _) if self.loose.get() => {
+                let b = &all[0].0;
+                let r = self.framed(b, a);
+                let _ = self.sheet("", Some(b), rect(r.x * k, (r.y - TOP) * k, r.w * k, r.h * k));
+            }
+            Show::Picture(..) => {
+                if let Some(s) = self.sheets.borrow().get("") {
+                    let _ = s.layer.visual.SetIsVisible(false);
+                }
+            }
+            Show::Pages(all) => {
+                let mut used = HashSet::new();
+                let px = self.leaf(a);
+                let mut y = GAP - self.off.get().1;
+                for (i, (w, h)) in all.iter().enumerate() {
+                    let tall = px / k * h / w;
+                    // One more in each direction is ready before it is seen.
+                    if y + tall > -a.h && y < a.h * 2.0 {
+                        let name = format!("{i}@{px}");
+                        let part = self.part(&name, &mut used, || Want::Page(name.clone(), i as u32, px as u32));
+                        let _ = self.sheet(&name, part.as_ref(), rect((GAP * k).round(), (y * k).round(), px, (tall * k).round()));
+                    }
+                    y += tall + GAP;
+                }
+                self.clear(|n| used.contains(n));
+                self.parts.borrow_mut().retain(|n, _| used.contains(n));
+                self.asked.borrow_mut().retain(|n| used.contains(n));
+                knob = self.thumb(a);
+            }
+            _ => self.clear(|_| false),
+        }
+        let _ = self.knob.visual.SetIsVisible(knob.is_some());
+        if let Some(r) = knob {
+            if self.knobbed.replace((r.w, r.h)) != (r.w, r.h) {
+                let _ = self.knob.paint(r.w, r.h, k, |p| p.fill(p.area(), r.w / 2.0, KNOB));
+            }
+            let _ = self.knob.visual.SetOffset(Vector3 { X: r.x * k, Y: (r.y - TOP) * k, Z: 0.0 });
+        }
+    }
+    /// `r`: where it is in the view, in pixels.
+    fn sheet(&self, name: &str, b: Option<&Rc<Bitmap>>, r: Rect) -> Result<()> {
+        let mut all = self.sheets.borrow_mut();
+        if !all.contains_key(name) {
+            let layer = self.gfx.layer()?;
+            if b.is_none() {
+                layer.paint(1.0, 1.0, 1.0, |p| p.fill(p.area(), 0.0, Color::WHITE))?;
+                layer.stretch()?;
+            }
+            self.view.Children()?.InsertAtBottom(&layer.visual)?;
+            all.insert(name.into(), Sheet { layer, done: false });
+        }
+        let Some(s) = all.get_mut(name) else { return Ok(()) };
+        if let Some(b) = b.filter(|_| !s.done || s.layer.stale()) {
+            let (w, h) = (b.w as f32, b.h as f32);
+            s.layer.paint(w, h, 1.0, |p| p.image_fit(b, rect(0.0, 0.0, w, h), 1.0))?;
+            s.layer.stretch()?;
+            s.done = true;
+        }
+        let v = &s.layer.visual;
+        v.SetIsVisible(true)?;
+        v.SetSize(Vector2 { X: r.w, Y: r.h })?;
+        v.SetOffset(Vector3 { X: r.x, Y: r.y, Z: 0.0 })
+    }
+    /// How wide a page is, in pixels.
+    fn leaf(&self, a: Rect) -> f32 {
+        ((a.w - GAP * 2.0) * self.scale.get()).round().max(1.0)
+    }
+    /// Where a picture is.
+    fn framed(&self, b: &Bitmap, a: Rect) -> Rect {
+        let (z, x, y) = self.zoom.get();
+        // Small ones are not blown up.
+        let k = (a.w / b.w as f32).min(a.h / b.h as f32).min(1.0 / self.scale.get()) * z;
+        let (w, h) = (b.w as f32 * k, b.h as f32 * k);
+        rect(a.cx() + x - w / 2.0, a.cy() + y - h / 2.0, w, h)
+    }
+    /// What shows how far it is scrolled.
+    fn thumb(&self, a: Rect) -> Option<Rect> {
+        let most = self.most.get().1;
+        let long = (a.h * a.h / (a.h + most)).max(36.0);
+        let wide = if matches!(self.hot.get(), Some(Hit::Thumb)) { 6.0 } else { 3.0 };
+        (most > 0.0).then(|| rect(a.w - 4.0 - wide, a.y + 2.0 + (a.h - 4.0 - long) * self.off.get().1 / most, wide, long))
     }
     fn draw(&self, p: &mut Painter, w: f32, h: f32, spots: &mut Vec<(Rect, Hit)>) {
         let l = self.look.get();
@@ -674,11 +847,11 @@ impl Peek {
         self.most.set(most);
         let (x, y) = self.off.get();
         self.off.set((x.min(most.0), y.min(most.1)));
-        if most.1 > 0.0 {
-            let long = (body.h * body.h / (body.h + most.1)).max(36.0);
-            let at = body.y + 2.0 + (body.h - 4.0 - long) * self.off.get().1 / most.1;
-            let wide = if matches!(self.hot.get(), Some(Hit::Thumb)) { 6.0 } else { 3.0 };
-            p.fill(rect(w - 4.0 - wide, at, wide, long), wide / 2.0, rgb(0x808080).alpha(0.7));
+        if let Some(r) = self.thumb(body) {
+            // Over pages it has a layer of its own.
+            if !matches!(&*self.show.borrow(), Show::Pages(_)) {
+                p.fill(r, r.w / 2.0, KNOB);
+            }
             spots.push((rect(w - 14.0, body.y, 14.0, body.h), Hit::Thumb));
         }
 
@@ -730,13 +903,13 @@ impl Peek {
         let end = |tall: f32| (0.0, (tall - a.h).max(0.0));
         match &mut *show {
             Show::Ask => p.text(tr("Select a file to look at it"), a, words(14.0, 400, l.dim, Align::Center, false)),
-            Show::Wait | Show::Guest(_) => {}
+            Show::Wait | Show::Guest(_) | Show::Solid(_) => {}
             Show::Picture(all, at) => {
                 let b = &all[*at].0;
-                let (z, x, y) = self.zoom.get();
-                // Small ones are not blown up.
-                let k = (a.w / b.w as f32).min(a.h / b.h as f32).min(1.0 / self.scale.get()) * z;
-                p.image_fit(b, rect(a.cx() + x - b.w as f32 * k / 2.0, a.cy() + y - b.h as f32 * k / 2.0, b.w as f32 * k, b.h as f32 * k), 1.0);
+                // On the move it lies in the view.
+                if !self.loose.get() {
+                    p.image_fit(b, self.framed(b, a), 1.0);
+                }
             }
             Show::Film(f) => {
                 if f.seen.is_some() {
@@ -760,25 +933,9 @@ impl Peek {
             }
             Show::Pages(all) => {
                 p.fill(a, 0.0, desk(&l));
-                let wide = a.w - GAP * 2.0;
-                let px = (wide * self.scale.get()).round() as u32;
-                let mut y = a.y + GAP - oy;
-                for (i, (w, h)) in all.iter().enumerate() {
-                    let r = rect(GAP, y, wide, wide * h / w);
-                    // One more in each direction is ready before it is seen.
-                    if r.bottom() > a.y - a.h && r.y < a.bottom() + a.h {
-                        let name = format!("{i}@{px}");
-                        let part = self.part(&name, used, || Want::Page(name.clone(), i as u32, px));
-                        if p.sees(r) {
-                            p.fill(r, 0.0, Color::WHITE);
-                            if let Some(b) = part {
-                                p.image_fit(&b, r, 1.0);
-                            }
-                        }
-                    }
-                    y += r.h + GAP;
-                }
-                return end(y + oy - a.y);
+                // The pages lie in the view.
+                let wide = self.leaf(a) / self.scale.get();
+                return end(all.iter().map(|(w, h)| wide * h / w + GAP).sum::<f32>() + GAP);
             }
             Show::Deck(d) => {
                 p.fill(a, 0.0, desk(&l));
@@ -818,6 +975,14 @@ impl Peek {
                             }
                             y += r.h + 12.0;
                         }
+                        Block::Chart(all, w, h) => {
+                            let k = (wide / w.max(1.0)).min(POINT_SIZE);
+                            let r = rect(x, y + 6.0, w * k, h * k);
+                            if r.bottom() > a.y && r.y < a.bottom() {
+                                all.iter().for_each(|s| self.shape(p, s, r, k, used));
+                            }
+                            y += r.h + 12.0;
+                        }
                         Block::Row(cells) => {
                             let tall = |p: &Painter, c: &[Para], w: f32| c.iter().map(|t| self.height(p, t, w - 12.0, POINT_SIZE)).sum::<f32>();
                             let h = cells.iter().map(|(part, c)| tall(p, c, wide * part)).fold(22.0, f32::max) + 6.0;
@@ -839,7 +1004,7 @@ impl Peek {
                 }
                 return end(y + 48.0 + oy - a.y);
             }
-            Show::Table(t, at) => return self.table(p, a, t, *at, spots),
+            Show::Table(t, at) => return self.table(p, a, t, *at, spots, used),
             Show::Text(text, cols, lines) => {
                 let now = ((a.w - 44.0) / p.shared().letter(CODE.0)).max(20.0) as usize;
                 if *cols != now {
@@ -942,7 +1107,9 @@ impl Peek {
         }
         if let Some((w, c)) = line {
             let closed = |mut o: Vec<(f32, f32)>| {
-                o.extend(o.first().copied());
+                if !s.open {
+                    o.extend(o.first().copied());
+                }
                 o.iter().map(|(x, y)| (a.x + x, a.y + y)).collect::<Vec<_>>()
             };
             if oval {
@@ -976,13 +1143,13 @@ impl Peek {
             y += self.para(p, q, rect(t.x, y, t.w, 0.0), k, 0, page);
         }
     }
-    fn table(&self, p: &mut Painter, a: Rect, t: &Table, at: usize, spots: &mut Vec<(Rect, Hit)>) -> (f32, f32) {
+    fn table(&self, p: &mut Painter, a: Rect, t: &Table, at: usize, spots: &mut Vec<(Rect, Hit)>, used: &mut HashSet<String>) -> (f32, f32) {
         let l = self.look.get();
         let (ox, oy) = self.off.get();
         let tabs = if t.names.len() > 1 { 36.0 } else { 0.0 };
         let b = rect(a.x, a.y, a.w, a.h - tabs);
         let count = t.rows.iter().flat_map(|r| r.1.iter().map(|c| c.column + 1)).max().unwrap_or(1);
-        let wide = |i: usize| t.wide.get(&i).map_or(72.0, |w| if *w > 0.0 { (w * 7.4 + 8.0).min(600.0) } else { 0.0 });
+        let wide = |i: usize| t.width(i);
         let side = 48.0;
         let edge = l.line.alpha(0.6);
         p.clip(b);
@@ -990,7 +1157,11 @@ impl Peek {
         let rows = t.rows.iter().enumerate().skip(first).take((b.h / ROW) as usize + 2);
         let mut starts = vec![];
         let mut x = side - ox;
-        for i in 0..count {
+        let far = t.over.iter().map(|o| side - ox + o.x + o.w).fold(0.0, f32::max);
+        for i in 0..300 {
+            if i >= count && x >= far {
+                break;
+            }
             starts.push(x);
             x += wide(i);
         }
@@ -1009,6 +1180,20 @@ impl Peek {
                     }
                 }
             }
+            let columns = || starts.iter().enumerate().map(|(i, x)| (i, *x)).filter(|(i, x)| *x >= side - 4.0 && *x < b.w && wide(*i) > 0.0);
+            for (i, x) in columns() {
+                p.fill(rect(x + wide(i) - 1.0, b.y, 1.0, b.h), 0.0, edge);
+            }
+            for o in &t.over {
+                let r = rect(side - ox + o.x, y_of(0) + o.y, o.w, o.h);
+                if r.bottom() < b.y || r.y > b.bottom() || r.right() < 0.0 || r.x > b.w {
+                    continue;
+                }
+                if let Some(b) = o.picture.as_ref().and_then(|n| self.part(n, used, || Want::Part(n.clone()))) {
+                    p.image_fit(&b, r, 1.0);
+                }
+                o.shapes.iter().for_each(|s| self.shape(p, s, r, POINT_SIZE, used));
+            }
             // The names of rows and columns stay where they are.
             p.fill(rect(0.0, b.y, side, b.h), 0.0, l.menu);
             p.fill(rect(0.0, b.y, b.w, ROW), 0.0, l.menu);
@@ -1017,9 +1202,8 @@ impl Peek {
                     p.text(&n.to_string(), rect(0.0, y_of(i), side - 8.0, ROW), words(12.0, 400, l.dim, Align::Right, false));
                 }
             }
-            for (i, x) in starts.iter().enumerate().filter(|(i, x)| **x >= side - 4.0 && **x < b.w && wide(*i) > 0.0) {
-                p.text(&letters(i), rect(*x, b.y, wide(i), ROW), words(12.0, 400, l.dim, Align::Center, false));
-                p.fill(rect(x + wide(i) - 1.0, b.y, 1.0, b.h), 0.0, edge);
+            for (i, x) in columns() {
+                p.text(&letters(i), rect(x, b.y, wide(i), ROW), words(12.0, 400, l.dim, Align::Center, false));
             }
         });
         p.unclip();
@@ -1065,21 +1249,36 @@ impl Peek {
                 spots.push((r.offset(0.0, h - BAR), hit));
             };
             button(p, rect(10.0, 7.0, 34.0, 34.0), if on { '\u{e769}' } else { '\u{e768}' }, Hit::Play, &mut spots);
-            button(p, rect(w - 44.0, 7.0, 34.0, 34.0), if self.volume.get().1 { '\u{e74f}' } else { '\u{e767}' }, Hit::Mute, &mut spots);
+            let (v, muted) = self.volume.get();
+            let sign = match v {
+                _ if muted => '\u{e74f}',
+                v if v < 0.01 => '\u{e992}',
+                v if v < 0.34 => '\u{e993}',
+                v if v < 0.67 => '\u{e994}',
+                _ => '\u{e995}',
+            };
+            button(p, rect(w - 34.0 - LOUD, 7.0, 34.0, 34.0), sign, Hit::Mute, &mut spots);
+            let slide = |p: &Painter, r: Rect, part: f32, h: Hit| {
+                p.fill(rect(r.x, r.cy() - 2.0, r.w, 4.0), 2.0, l.text.alpha(0.18));
+                p.fill(rect(r.x, r.cy() - 2.0, r.w * part, 4.0), 2.0, l.accent);
+                p.circle(r.x + r.w * part, r.cy(), if self.hot.get() == Some(h) { 7.0 } else { 5.0 }, l.accent);
+            };
+            let r = rect(w - LOUD + 4.0, 0.0, LOUD - 22.0, BAR);
+            slide(p, r, if muted { 0.0 } else { v as f32 }, Hit::Loud);
+            spots.push((r.offset(0.0, h - BAR), Hit::Loud));
+            let w = w - LOUD + 10.0;
             let (a, b) = (clock(at), clock(all));
             let wide = p.measure(&b, 12.0, 400).max(p.measure(&a, 12.0, 400)) + 4.0;
             p.text(&a, rect(52.0, 0.0, wide, BAR), words(12.0, 400, l.dim, Align::Left, false));
             p.text(&b, rect(w - 54.0 - wide, 0.0, wide, BAR), words(12.0, 400, l.dim, Align::Right, false));
             let r = rect(52.0 + wide + 12.0, 0.0, (w - 54.0 - wide - 12.0 - (52.0 + wide + 12.0)).max(10.0), BAR);
             let part = if all > 0 { (at as f32 / all as f32).clamp(0.0, 1.0) } else { 0.0 };
-            p.fill(rect(r.x, r.cy() - 2.0, r.w, 4.0), 2.0, l.text.alpha(0.18));
-            p.fill(rect(r.x, r.cy() - 2.0, r.w * part, 4.0), 2.0, l.accent);
-            p.circle(r.x + r.w * part, r.cy(), if self.hot.get() == Some(Hit::Seek) { 7.0 } else { 5.0 }, l.accent);
+            slide(p, r, part, Hit::Seek);
             spots.push((r.offset(0.0, h - BAR), Hit::Seek));
         });
         drop(show);
         let mut all = self.spots.borrow_mut();
-        all.retain(|s| !matches!(s.1, Hit::Play | Hit::Mute | Hit::Seek));
+        all.retain(|s| !matches!(s.1, Hit::Play | Hit::Mute | Hit::Seek | Hit::Loud));
         all.splice(0..0, spots);
     }
 
@@ -1111,15 +1310,18 @@ impl Peek {
                     *at = n;
                 }
                 self.off.set((0.0, 0.0));
+                self.off_to.set(None);
                 if let Some(t) = &*self.wants.borrow() {
                     let _ = t.send(Want::Sheet(n));
                 }
             }
-            Hit::Seek | Hit::Thumb => {}
+            Hit::Seek | Hit::Thumb | Hit::Loud => {}
         }
     }
     fn loud(&self, v: f64, muted: bool) {
         self.volume.set((v, muted));
+        crate::place::set_number("volume", (v * 100.0).round() as u32);
+        crate::place::set_flag("muted", muted);
         if let Show::Film(f) = &*self.show.borrow() {
             let _ = f.player.SetVolume(v).and_then(|_| f.player.SetIsMuted(muted));
         }
@@ -1137,6 +1339,10 @@ impl Peek {
                 }
                 self.paint_bar();
             }
+            Hit::Loud => {
+                let Some(r) = self.spots.borrow().iter().find(|s| s.1 == Hit::Loud).map(|s| s.0) else { return };
+                self.loud(((x - r.x) / r.w).clamp(0.0, 1.0) as f64, false);
+            }
             Hit::Thumb => {
                 let (tall, most) = (self.size().1 - TOP, self.most.get().1);
                 let long = (tall * tall / (tall + most)).max(36.0);
@@ -1145,44 +1351,117 @@ impl Peek {
             Hit::Body => {
                 let Some((_, fx, fy)) = self.down.get() else { return };
                 let (z, px, py) = self.zoom.get();
-                if z > 1.0 {
+                // Let go of it before anything is painted.
+                let model = if let Show::Solid(v) = &*self.show.borrow() {
+                    v.drag(x - fx, y - fy, self.aside.get());
+                    true
+                } else {
+                    false
+                };
+                if model {
+                    self.down.set(Some((h, x, y)));
+                    self.stir();
+                } else if z > 1.0 {
+                    self.zoom_to.set(None);
                     self.down.set(Some((h, x, y)));
                     self.zoom.set((z, px + x - fx, py + y - fy));
-                    self.paint();
+                    self.moved();
                 }
             }
             _ => {}
         }
     }
+    /// Something moves from now on, until it says that it does not.
+    fn stir(&self) {
+        if self.eased.get().elapsed() > Duration::from_millis(50) {
+            self.eased.set(Instant::now());
+        }
+        self.beat.keep(self.h, STEP, Duration::from_millis(80));
+    }
+    /// The next picture of what is on its way.
+    fn ease(&self) {
+        // The same way for every screen, however many pictures it shows in that time.
+        let part = 1.0 - (-18.0 * self.eased.replace(Instant::now()).elapsed().as_secs_f32().min(0.05)).exp();
+        let near = |a: f32, b: f32, least: f32| if (b - a).abs() < least { b } else { a + (b - a) * part };
+        let (mut on, moved) = (false, self.off_to.get().is_some() || self.zoom_to.get().is_some());
+        if let Some(to) = self.off_to.get() {
+            let (was, most) = (self.off.get(), self.most.get());
+            let to = (to.0.clamp(0.0, most.0), to.1.clamp(0.0, most.1));
+            let now = (near(was.0, to.0, 0.4), near(was.1, to.1, 0.4));
+            self.off.set(now);
+            on = now != to;
+            self.off_to.set(on.then_some(to));
+        }
+        if let Some(to) = self.zoom_to.get() {
+            let was = self.zoom.get();
+            let now = (near(was.0, to.0, 0.001), near(was.1, to.1, 0.2), near(was.2, to.2, 0.2));
+            self.zoom.set(now);
+            self.zoom_to.set((now != to).then_some(to));
+            on |= now != to;
+        }
+        if moved {
+            self.moved();
+        }
+        if let Show::Solid(v) = &*self.show.borrow() {
+            on |= v.step();
+        }
+        if on {
+            self.stir();
+        } else if self.down.get().is_none() && self.loose.replace(false) {
+            // It rests, and is painted as well as it can be.
+            self.paint();
+        }
+    }
     fn scroll(&self, x: Option<f32>, y: Option<f32>) {
+        self.off_to.set(None);
         let (was, most) = (self.off.get(), self.most.get());
         let now = (x.unwrap_or(was.0).clamp(0.0, most.0), y.unwrap_or(was.1).clamp(0.0, most.1));
         if now != was {
             self.off.set(now);
-            self.paint();
+            self.moved();
         }
     }
     fn wheel(&self, turns: f32, across: bool, x: f32, y: f32) {
-        let (ox, oy) = self.off.get();
+        let (ox, oy) = self.off_to.get().unwrap_or(self.off.get());
         let what = match &*self.show.borrow() {
             Show::Picture(..) => 1,
             Show::Film(_) => 2,
+            Show::Solid(_) => 3,
             _ => 0,
         };
         match what {
             1 => {
-                let (z, px, py) = self.zoom.get();
+                let (z, px, py) = self.zoom_to.get().unwrap_or(self.zoom.get());
                 let (w, h) = self.size();
                 let n = (z * 1.2f32.powf(turns)).clamp(1.0, 12.0);
                 // What is under the pointer stays there.
                 let (dx, dy) = (x - w / 2.0, y - (TOP + h) / 2.0);
                 let k = n / z;
-                self.zoom.set(if n == 1.0 { (1.0, 0.0, 0.0) } else { (n, dx - (dx - px) * k, dy - (dy - py) * k) });
-                self.paint();
+                let to = if n == 1.0 { (1.0, 0.0, 0.0) } else { (n, dx - (dx - px) * k, dy - (dy - py) * k) };
+                if self.motion.reduced {
+                    self.zoom.set(to);
+                    return self.paint();
+                }
+                self.zoom_to.set(Some(to));
+                self.stir();
             }
             2 => self.loud((self.volume.get().0 + turns as f64 * 0.05).clamp(0.0, 1.0), false),
-            _ if across => self.scroll(Some(ox + turns * 90.0), None),
-            _ => self.scroll(None, Some(oy - turns * 110.0)),
+            3 => {
+                if let Show::Solid(v) = &*self.show.borrow() {
+                    v.zoom(turns);
+                }
+                self.stir();
+            }
+            _ => {
+                let most = self.most.get();
+                let (x, y) = if across { (ox + turns * 90.0, oy) } else { (ox, oy - turns * 110.0) };
+                let to = (x.clamp(0.0, most.0), y.clamp(0.0, most.1));
+                if self.motion.reduced {
+                    return self.scroll(Some(to.0), Some(to.1));
+                }
+                self.off_to.set(Some(to));
+                self.stir();
+            }
         }
     }
 
@@ -1213,19 +1492,28 @@ impl Peek {
                     }
                 }
                 WM_MOUSELEAVE => self.hover(None),
-                WM_LBUTTONDOWN => {
+                WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
                     let (x, y) = here();
-                    if let Some(h) = self.hit(x, y) {
+                    let model = matches!(&*self.show.borrow(), Show::Solid(_));
+                    if let Some(h) = self.hit(x, y).filter(|h| m == WM_LBUTTONDOWN || model && *h == Hit::Body) {
+                        self.aside.set(m == WM_RBUTTONDOWN);
+                        if let (Show::Solid(v), Hit::Body) = (&*self.show.borrow(), h) {
+                            v.hold(true);
+                        }
                         self.down.set(Some((h, x, y)));
                         SetCapture(self.h);
-                        if matches!(h, Hit::Seek | Hit::Thumb) {
+                        if matches!(h, Hit::Seek | Hit::Thumb | Hit::Loud) {
                             self.drag(h, x, y);
                         }
                     }
                 }
-                WM_LBUTTONUP => {
+                WM_LBUTTONUP | WM_RBUTTONUP => {
                     let (x, y) = here();
                     let d = self.down.take();
+                    if let Show::Solid(v) = &*self.show.borrow() {
+                        v.hold(false);
+                    }
+                    self.stir();
                     let _ = ReleaseCapture();
                     if let Some((h, ..)) = d.filter(|d| self.hit(x, y) == Some(d.0)) {
                         self.press(h);
@@ -1241,6 +1529,7 @@ impl Peek {
                 STEP => {
                     self.beat.heard();
                     self.step();
+                    self.ease();
                 }
                 GOT => {
                     let g = Box::from_raw(l.0 as *mut Got);
@@ -1325,6 +1614,17 @@ fn tell_window(h: isize, turn: usize, g: Got) {
         }
     }
 }
+/// A number with its thousands set apart.
+fn grouped(n: usize) -> String {
+    let s = n.to_string();
+    s.chars().enumerate().fold(String::new(), |mut out, (i, c)| {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push('\u{202f}');
+        }
+        out.push(c);
+        out
+    })
+}
 /// What paper lies on.
 fn desk(l: &Look) -> Color {
     if l.dark {
@@ -1385,6 +1685,7 @@ mod tests {
     }
     #[test]
     fn times() {
+        assert_eq!([7, 999, 12345, 1000000].map(grouped), ["7", "999", "12\u{202f}345", "1\u{202f}000\u{202f}000"]);
         assert_eq!([0, 59, 61, 3725].map(|s| clock(s * 10_000_000)), ["0:00", "0:59", "1:01", "1:02:05"]);
     }
 }
