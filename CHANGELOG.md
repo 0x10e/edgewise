@@ -14,6 +14,8 @@ those who use Edgewise: what they will notice, in plain words.
   folders and Win+E there, and can be switched off again at any time.
 - An index of file names on this PC, made once a day in the background, answers searches within milliseconds, in the window with files and in Start.
   The one of the day before is deleted.
+- *Stream mode*: what you copied, login codes and screenshots that wait in the pill do not appear in streams, recordings and screenshots of the screen, in Discord
+  and OBS as well. Only you see them. It is on, and can be switched off under *Settings → Privacy*.
 
 ### Better
 

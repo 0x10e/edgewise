@@ -269,6 +269,13 @@ mouse from ours, or the bar would stand still for as long. Only copying is offer
 The picture on the pointer is ours: Windows draws one only over programs that ask for it, and none on the way there. It leans back from the way it
 goes, and a screenshot that nobody took flies back into the pill.
 
+### Stream mode
+
+While something that was copied is on a screen, its showing window is left out of everything that takes pictures (`WDA_EXCLUDEFROMCAPTURE`): the list of
+Win+V, the stash in the home panel, login codes, a screenshot in the pill and what is dragged out of there. Nothing has to know whether somebody streams, so
+there is no moment at the beginning of a stream at which it would show. `views::private` says what counts. `Overlay::refresh` hides the window before it draws
+any of it, and `unveil` brings it back when the last of it has faded. As each screen has one showing window, the whole bar is missing in the stream until then.
+
 ## Taskbar
 
 1. `hide` writes the current state of the taskbar to `taskbar.txt`, then sets it to hide itself and makes its windows entirely see-through, which

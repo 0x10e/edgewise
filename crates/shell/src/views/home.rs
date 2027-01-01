@@ -27,7 +27,7 @@ fn has_lyrics(st: &State) -> bool {
     st.cfg.pill.lyrics && st.music().is_some()
 }
 /// The tab on show; the chosen one may have been switched off.
-fn tab(st: &State) -> Option<Tab> {
+pub fn tab(st: &State) -> Option<Tab> {
     // The words have their button where the song is.
     if st.tab == Tab::Lyrics && has_lyrics(st) {
         return Some(Tab::Lyrics);

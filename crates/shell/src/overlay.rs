@@ -281,7 +281,15 @@ pub struct Overlay {
     hide_at: Option<Instant>,
     /// The showing window is gone from the screen.
     out: bool,
+    /// Something that was copied is on this screen, and streams do not get to see the bar.
+    private: bool,
+    veiled: bool,
+    /// When nothing of it is left.
+    unveil_at: Option<Instant>,
 }
+
+/// How long the last of what was shown may still be fading.
+const FADED: Duration = Duration::from_millis(500);
 
 impl Overlay {
     /// `covered`: something is full screen there, so it starts out of sight. `game`: as after `vanish`.
@@ -363,6 +371,9 @@ impl Overlay {
             guest: 0,
             hide_at: None,
             out: false,
+            private: false,
+            veiled: false,
+            unveil_at: None,
         };
         if !covered {
             win::visible(show, true);
@@ -586,6 +597,11 @@ impl Overlay {
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
+        // Before anything of it is drawn.
+        self.private = [&panel, &menu].into_iter().flatten().map(|p| &p.what).chain([&What::Island(Island::Pill)]).any(|w| views::private(st, w, self.m.id));
+        if self.private {
+            self.veil();
+        }
         let card = self.card(st).map(|c| Panel { what: What::Note, monitor: self.m.id, from: layout::corner(st, self.ctx, c, views::size(st, &sh, self.ctx, &What::Note)) });
         // On a screen where its island is left out, a panel floats.
         let owner = |w: &What| grows_from(st, w, self.m.id).filter(|o| st.islands_on(self.m.id).any(|i| i == *o));
@@ -1339,11 +1355,14 @@ impl Overlay {
         x > -r && x < self.m.w + r && y > -r && y < self.m.h + r
     }
     /// Something of the stash hangs on the pointer. Screens next to each other show their part of it.
-    pub fn hold(&mut self, motion: Motion, b: &Bitmap, size: (f32, f32), at: (i32, i32), lean: f32) -> Result<()> {
+    pub fn hold(&mut self, motion: Motion, b: &Bitmap, size: (f32, f32), at: (i32, i32), lean: f32, hide: bool) -> Result<()> {
         let k = self.scale;
         if self.held.is_none() {
             if !self.touches(size, at) {
                 return Ok(());
+            }
+            if hide {
+                self.veil();
             }
             let (w, h) = ((size.0 * k).round(), (size.1 * k).round());
             // By its lower part, so that the place it goes to can be seen.
@@ -1390,6 +1409,9 @@ impl Overlay {
         let on = |at: i32, size: f32, all: i32| (at as f32 - size / 2.0).clamp(12.0 * k, (all as f32 - size - 12.0 * k).max(12.0 * k));
         let from = rect(on(at.0 - self.m.x, w, self.m.w), on(at.1 - self.m.y, h, self.m.h), w, h);
         let v = smooth_compose::play::fly(&self.gfx, b, k, from, to, views::bar::SHOT_ROUND * k, f.fresh, time).ok()?;
+        if st.cfg.feeds.stream_mode {
+            self.veil();
+        }
         self.panels.Children().and_then(|c| c.InsertAtTop(&v)).ok()?;
         self.shot_flight = Some(v);
         Some(time)
@@ -1411,6 +1433,28 @@ impl Overlay {
             let r = strip_rect(&self.m, self.edge, deep);
             win::place(self.show, r.left, r.top, r.right - r.left, r.bottom - r.top);
         }
+    }
+    /// Keep this screen's bar out of streams and recordings, until `tick` finds nothing private on it any more.
+    fn veil(&mut self) {
+        self.unveil_at = None;
+        if !std::mem::replace(&mut self.veiled, true) {
+            win::unseen_by_others(self.show, true);
+        }
+    }
+    fn unveil(&mut self, now: Instant) -> Option<Instant> {
+        if !self.veiled || self.private || self.held.is_some() || self.shot_flight.is_some() {
+            self.unveil_at = None;
+            return None;
+        }
+        // What was open may still be on its way back into the pill.
+        let moving = self.bar.iter().map(|b| &b.1).chain(self.leaving.iter().map(|l| &l.0)).map(|s| s.glass.left(now)).max().unwrap_or_default();
+        let at = (*self.unveil_at.get_or_insert(now + FADED)).max(now + moving);
+        if at > now {
+            return Some(at);
+        }
+        (self.veiled, self.unveil_at) = (false, None);
+        win::unseen_by_others(self.show, false);
+        None
     }
     /// Cover no more of the screen than what is drawn needs. Whoever lets you pick a window, like the Snipping Tool,
     /// takes the topmost one under the pointer, and would find nothing but ours. Returns when to look again.
@@ -1493,6 +1537,7 @@ impl Overlay {
         }
         soon(self.hide_at);
         soon(self.fit(now));
+        soon(self.unveil(now));
         next
     }
     pub fn raise(&self) {

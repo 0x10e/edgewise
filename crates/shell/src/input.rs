@@ -309,7 +309,7 @@ impl App {
         let picture = self.st.tray.iter().position(|t| t.pin_key == d.key).and_then(|i| self.st.icon(&format!("tray:{i}")));
         if let Some(b) = picture {
             for s in &mut self.screens {
-                let _ = s.hold(self.motion, &b, (24.0, 24.0), self.last, 0.0);
+                let _ = s.hold(self.motion, &b, (24.0, 24.0), self.last, 0.0, false);
             }
         }
         // The one that has made room is under the pointer now, and is not asked to go back.

@@ -1066,6 +1066,8 @@ pub struct Feeds {
     pub clipboard: bool,
     /// Leave out what looks like a key, a token or a private key.
     pub skip_secrets: bool,
+    /// Whoever watches the screen in a stream or a recording does not get to see it.
+    pub stream_mode: bool,
     /// Days after which it is forgotten, except for what is kept; 0 for never.
     pub forget_days: u32,
     /// How many texts and files are remembered; pictures are fewer, see `Stash::pictures`.
@@ -1350,7 +1352,7 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true, skip_secrets: true, forget_days: 0, remember: Stash::OTHERS }
+        Self { github: String::new(), calendars: vec![], clipboard: true, skip_secrets: true, stream_mode: true, forget_days: 0, remember: Stash::OTHERS }
     }
 }
 

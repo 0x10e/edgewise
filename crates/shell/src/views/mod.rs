@@ -88,6 +88,17 @@ pub fn title(st: &State, w: &What) -> String {
     }
 }
 
+/// Whether something that was copied can be seen there, and others are not to see it.
+pub fn private(st: &State, w: &What, monitor: isize) -> bool {
+    st.cfg.feeds.stream_mode
+        && match w {
+            What::Clips | What::Code | What::Shot | What::Menu(Menu::Stash(_)) => true,
+            What::Home => home::tab(st) == Some(Tab::Stash),
+            What::Island(smooth_core::config::Island::Pill) => matches!(st.pill(monitor), Pill::Code | Pill::Shot),
+            _ => false,
+        }
+}
+
 pub fn topics(w: &What) -> u32 {
     use smooth_core::config::Island as I;
     use topic::*;

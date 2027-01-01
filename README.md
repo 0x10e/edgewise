@@ -64,6 +64,10 @@ notification, a volume change, a microphone or camera in use, a login code to co
 Type to search, arrows to choose, and <kbd>Enter</kbd> puts it right where you were typing. What you use often can be kept for good.
 The text in a picture can be copied, and a link becomes a QR code for your phone. How many things stay, and for how long, is up to you.
 
+**Stream mode** keeps what you copied out of streams, recordings and screenshots, in Discord, OBS and everything else that takes pictures of the
+screen. You still see it, others see what is behind it. The same goes for login codes and screenshots that wait in the pill. It is on from the start, and
+has a switch under *Settings → Privacy*.
+
 **A screenshot** flies into the pill and waits there for a few seconds. Drag it straight into a chat or a folder, or point at it for a
 closer look and draw on it. If you do nothing, it goes away by itself, and is in the list if you need it later.
 A finished download can wait there in the same way, if you switch that on under *Settings → Notifications*.

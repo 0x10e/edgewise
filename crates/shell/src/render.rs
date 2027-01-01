@@ -273,10 +273,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.pin_drag = Some(d);
             What::Start
         }
-        "search" => {
-            st.drafts.insert(Field::Search, TextBox::new("no"));
+        "search" => return pick(st, "search:no"),
+        // With anything that could be typed there.
+        typed if typed.starts_with("search:") => {
+            let text = &typed["search:".len()..];
+            st.drafts.insert(Field::Search, TextBox::new(text));
             st.field = Some(Field::Search);
-            st.results = crate::search::results(st, "no");
+            st.results = crate::search::results(st, text);
             What::Start
         }
         "code" => What::Code,

@@ -572,6 +572,11 @@ pub fn visible(h: isize, on: bool) {
         let _ = ShowWindow(hwnd(h), if on { SW_SHOWNOACTIVATE } else { SW_HIDE });
     }
 }
+/// Keep a window out of everything that takes pictures of the screen: streams, recordings and screenshots. They get what is
+/// behind it. Whoever sits in front of the screen sees no difference.
+pub fn unseen_by_others(h: isize, on: bool) {
+    let _ = unsafe { SetWindowDisplayAffinity(hwnd(h), if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }) };
+}
 pub fn raise(h: isize) {
     unsafe {
         // The picture of what is being dragged stays above us. Behind one that is not topmost we would not be either.
