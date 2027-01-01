@@ -253,7 +253,8 @@ pub fn install(also: &[String]) -> Done {
         if util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some() {
             util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{path}\""))?;
         }
-        let spawn = |flags: u32| Command::new(&to).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(flags).spawn();
+        // In a folder that stays: the one of a setup is deleted after it.
+        let spawn = |flags: u32| Command::new(&to).current_dir(home()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(flags).spawn();
         let base = CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0;
         spawn(base | CREATE_BREAKAWAY_FROM_JOB.0).or_else(|_| spawn(base)).map_err(wrong)?;
     }

@@ -352,7 +352,7 @@ that one, because Google does not want other programs to.
 | [`crates/shell`](crates/shell) | the program |
 
 [docs/DESIGN.md](docs/DESIGN.md) explains how it works and why. [CONTRIBUTING.md](CONTRIBUTING.md) says how to change it.
-[`film`](film) makes a film and a banner about Smooth, and is as it was.
+[`film`](film) makes the film about Edgewise.
 
 ## Licence
 
