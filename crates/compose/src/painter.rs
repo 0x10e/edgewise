@@ -750,6 +750,15 @@ impl<'a> Painter<'a> {
         drop(p);
         unsafe { self.dc.SetTransform(&self.base) }
     }
+    /// The same page drawn `z` times as large: whoever draws has that much less room on it.
+    pub fn zoomed(&mut self, z: f32, draw: impl FnOnce(&mut Painter)) {
+        let base = Matrix3x2 { M11: self.base.M11 * z, M22: self.base.M22 * z, ..self.base };
+        let mut p = Painter::new(self.dc, self.gfx, base, self.scale * z, (self.size.0 / z, self.size.1 / z));
+        p.seen = self.seen.scale(1.0 / z);
+        draw(&mut p);
+        drop(p);
+        unsafe { self.dc.SetTransform(&self.base) }
+    }
     pub fn clip(&mut self, a: Rect) {
         let a = self.at(a);
         unsafe { self.dc.PushAxisAlignedClip(&r(a), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) }

@@ -11,6 +11,6 @@ mod rim;
 pub mod thumbs;
 
 pub use gfx::{Gfx, Layer};
-pub use glass::{Backdrop, Glass, GlassStyle, Shape};
+pub use glass::{ui_color, Backdrop, Glass, GlassStyle, Shape};
 pub use painter::{Align, Bitmap, Painter, TextStyle};
 pub use thumbs::Thumbs;

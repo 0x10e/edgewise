@@ -10,6 +10,7 @@ license.workspace = true
 [dependencies]
 smooth-shapes.workspace = true
 smooth-core.workspace = true
+smooth-motion.workspace = true
 smooth-compose.workspace = true
 smooth-platform.workspace = true
 windows.workspace = true

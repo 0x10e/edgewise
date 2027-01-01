@@ -1144,7 +1144,7 @@ impl Default for Look {
             accent: "windows".into(),
             font: String::new(),
             animations: Animations::Windows,
-            style: MotionStyle::Calm,
+            style: MotionStyle::Springy,
             speed: MotionSpeed::Normal,
             saving: Saving::Windows,
             marquee: true,
@@ -1157,10 +1157,8 @@ impl Look {
         let usual = Look::default();
         let Look { coat, tint, shadows, corners, shape, border, accent, style, album_colour, .. } = match to {
             Ready::Windows => usual,
-            Ready::Glass => {
-                Look { coat: Coat::Accent, tint: 0.6, shadows: 100.0, shape: Shape::Capsule, border: Border::Clear, accent: String::new(), style: MotionStyle::Springy, album_colour: true, ..usual }
-            }
-            Ready::Minimal => Look { coat: Coat::Plain, tint: 0.95, shadows: 0.0, corners: 60.0, border: Border::Off, ..usual },
+            Ready::Glass => Look { coat: Coat::Accent, tint: 0.6, shadows: 100.0, shape: Shape::Capsule, border: Border::Clear, accent: String::new(), album_colour: true, ..usual },
+            Ready::Minimal => Look { coat: Coat::Plain, tint: 0.95, shadows: 0.0, corners: 60.0, border: Border::Off, style: MotionStyle::Calm, ..usual },
         };
         Look { coat, tint, shadows, corners, shape, border, accent, style, album_colour, ..self.clone() }
     }
@@ -1195,7 +1193,7 @@ impl Default for Bar {
             gap: 8.0,
             backing: Backing::Off,
             icon_size: 26.0,
-            magnify: false,
+            magnify: true,
             growth: 1.4,
             hop: true,
             round_icons: false,

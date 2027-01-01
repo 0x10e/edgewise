@@ -1,5 +1,6 @@
 //! The window: tabs, the address, the commands, and around what Windows brings along.
 use crate::browser::*;
+use crate::flow::{motion, Beat};
 use crate::flyout::{choose, style, Icon, Item, Tip};
 use crate::look::{sign, Look, Sign};
 use crate::peek::{Peek, ASKS};
@@ -7,11 +8,13 @@ use crate::sizes::SIZED;
 use crate::words::{bare, Words};
 use smooth_compose::{Align, Bitmap, Gfx, Layer, Painter, TextStyle};
 use smooth_core::i18n::tr;
+use smooth_motion::Motion;
 use smooth_platform::{image, util};
 use smooth_shapes::color::{rgb, Color};
 use smooth_shapes::{rect, Rect};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
@@ -35,6 +38,8 @@ const TOP: f32 = STRIP + ROW + 1.0 + 46.0 + 1.0;
 /// One of the three buttons at the end.
 const CAPTION: f32 = 46.0;
 const TAB: f32 = 240.0;
+/// The next picture of something that moves.
+const MOVES: u32 = WM_APP + 51;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Hit {
     Tab(usize),
@@ -127,6 +132,15 @@ pub struct Frame {
     back: Cell<HBRUSH>,
     tip: RefCell<Option<Tip>>,
     peek: RefCell<Option<Rc<Peek>>>,
+    /// One that is on its way back into its file.
+    gone: RefCell<Option<Rc<Peek>>>,
+    motion: Cell<Motion>,
+    beat: Beat,
+    /// How much of its light each thing under the pointer has, and those it has just left.
+    glow: RefCell<Vec<(Hit, f32)>>,
+    /// Where each tab is drawn: it glides to its place.
+    lanes: RefCell<Vec<(usize, f32, f32)>>,
+    last: Cell<Instant>,
 }
 
 impl Frame {
@@ -147,6 +161,8 @@ impl Frame {
             });
             let (r, big) = crate::place::last();
             let h = CreateWindowExW(Default::default(), class, None, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, r.left, r.top, r.right - r.left, r.bottom - r.top, None, None, Some(own.into()), None)?;
+            // With the icon people know for files, on our own bar too, which cannot see what a process says of itself.
+            let _ = smooth_platform::wins::belongs_to(util::id(h), smooth_core::tasks::EXPLORER);
             let gfx = Gfx::new()?;
             let target = gfx.compositor.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(h, false)?;
             let root = gfx.compositor.CreateContainerVisual()?;
@@ -177,6 +193,12 @@ impl Frame {
                 back: Cell::new(HBRUSH::default()),
                 tip: RefCell::new(None),
                 peek: RefCell::new(None),
+                gone: RefCell::new(None),
+                motion: Cell::new(motion()),
+                beat: Beat::new(),
+                glow: Default::default(),
+                lanes: Default::default(),
+                last: Cell::new(Instant::now()),
             });
             SetWindowLongPtrW(h, GWLP_USERDATA, Rc::as_ptr(&f) as isize);
             f.dress();
@@ -321,7 +343,7 @@ impl Frame {
     /// Look into what is selected, or stop looking.
     fn peek(&self) {
         if self.peek.borrow().is_some() {
-            return self.put_away();
+            return self.put_back();
         }
         if !crate::place::flag("peek", true) {
             return;
@@ -331,13 +353,23 @@ impl Frame {
             self.follow();
         }
     }
+    /// Gone at once, as the file is needed.
     fn put_away(&self) {
-        let p = self.peek.take();
-        drop(p);
+        let all = (self.peek.take(), self.gone.take());
+        drop(all);
+    }
+    /// It goes back to where it came from.
+    fn put_back(&self) {
+        let Some(p) = self.peek.take() else { return };
+        p.comes_from(self.tab().and_then(|t| t.b.selected_at()));
+        let on = p.go_home();
+        let old = self.gone.replace(on.then_some(p));
+        drop(old);
     }
     /// The preview shows what is selected now.
     fn follow(&self) {
         let (Some(p), Some(t)) = (self.peek.borrow().clone(), self.tab()) else { return };
+        p.comes_from(t.b.selected_at());
         p.look_at(t.b.selected().first().map(|i| (name(i, SIGDN_DESKTOPABSOLUTEPARSING), name(i, SIGDN_NORMALDISPLAY))));
     }
 
@@ -351,12 +383,10 @@ impl Frame {
     }
     fn draw(&self, p: &mut Painter, w: f32, spots: &mut Vec<(Rect, Hit)>) {
         let l = self.look.get();
-        let (hot, down) = (self.hot.get(), self.down.get());
+        let down = self.down.get();
         // What the pointer does to something that can be pressed.
         let touch = |p: &Painter, r: Rect, h: Hit, q: f32| {
-            if hot == Some(h) {
-                p.fill(r, q, if down == Some(h) { l.press } else { l.hover });
-            }
+            self.light(p, r, q, h, if down == Some(h) { l.press } else { l.hover });
         };
         self.draw_tabs(p, w, spots, &l);
 
@@ -392,9 +422,7 @@ impl Frame {
                 p.unclip();
             } else {
                 p.fill(r, 5.2, l.field);
-                if hot == Some(h) {
-                    p.fill(r, 5.2, l.press);
-                }
+                self.light(p, r, 5.2, h, l.press);
                 spots.push((r, h));
             }
         }
@@ -428,10 +456,18 @@ impl Frame {
     fn draw_tabs(&self, p: &mut Painter, w: f32, spots: &mut Vec<(Rect, Hit)>, l: &Look) {
         let hot = self.hot.get();
         let tabs = self.tabs.borrow();
-        let room = (w - 8.0 - CAPTION * 3.0 - 40.0 - 24.0).max(60.0);
-        let each = (room / tabs.len().max(1) as f32).min(TAB);
+        let each = self.each();
+        let mut lanes = self.lanes.borrow_mut();
+        // A new one opens up from a narrow one, unless it is among the first.
+        let first = lanes.is_empty() || self.motion.get().reduced;
+        lanes.retain(|a| !first && tabs.iter().any(|t| t.id == a.0));
         for (i, t) in tabs.iter().enumerate() {
-            let r = rect(8.0 + each * i as f32, 7.0, each, STRIP - 7.0);
+            let x = 8.0 + each * i as f32;
+            let (_, x, each) = *lanes.iter().find(|a| a.0 == t.id).unwrap_or(&(t.id, x, if first { each } else { each * 0.3 }));
+            if !lanes.iter().any(|a| a.0 == t.id) {
+                lanes.push((t.id, x, each));
+            }
+            let r = rect(x, 7.0, each, STRIP - 7.0);
             let open = i == self.at.get();
             if open {
                 p.clip(r);
@@ -464,33 +500,31 @@ impl Frame {
             if open || each > 110.0 {
                 let c = q.cut_right(32.0);
                 let c = rect(c.x, c.cy() - 12.0, 32.0, 24.0);
-                if hot == Some(Hit::CloseTab(i)) {
-                    p.fill(c, 5.2, l.hover);
-                }
+                self.light(p, c, 5.2, Hit::CloseTab(i), l.hover);
                 p.icon('\u{e711}', rect(c.x - 1.0, c.y - 1.0, c.w, c.h), 11.5, l.text);
                 spots.push((c, Hit::CloseTab(i)));
             }
             p.text(&t.name.borrow(), q, TextStyle { weight: if open { 600 } else { 400 }, ..style(12.0, l.text, Align::Left) });
         }
-        let plus = rect(8.0 + each * tabs.len() as f32 + 6.0, 9.0, 32.0, 26.0);
-        if hot == Some(Hit::NewTab) {
-            p.fill(plus, 5.2, l.hover);
+        let end = tabs.last().and_then(|t| lanes.iter().find(|a| a.0 == t.id)).map_or(8.0, |a| a.1 + a.2);
+        let places = tabs.iter().enumerate().map(|(i, t)| (t.id, 8.0 + each * i as f32, each));
+        if places.into_iter().any(|a| !lanes.contains(&a)) {
+            self.beat.keep(self.h, MOVES, Duration::from_millis(60));
         }
+        let plus = rect(end + 6.0, 9.0, 32.0, 26.0);
+        self.light(p, plus, 5.2, Hit::NewTab, l.hover);
         p.icon('\u{e710}', rect(plus.x + 1.0, plus.y, plus.w, plus.h), 13.0, l.text);
         spots.push((plus, Hit::NewTab));
         let big = unsafe { IsZoomed(self.h).as_bool() };
         for (i, (g, h)) in [('\u{e921}', Hit::Min), (if big { '\u{e923}' } else { '\u{e922}' }, Hit::Max), ('\u{e8bb}', Hit::Close)].into_iter().enumerate() {
             let r = rect(w - CAPTION * (3 - i) as f32, 0.0, CAPTION, 29.0);
             let on = hot == Some(h);
-            if on {
-                p.fill(r, 0.0, if h == Hit::Close { rgb(0xc42b1c) } else { l.hover });
-            }
+            self.light(p, r, 0.0, h, if h == Hit::Close { rgb(0xc42b1c) } else { l.hover });
             p.icon(g, r, 10.0, if on && h == Hit::Close { Color::WHITE } else { l.text });
             spots.push((r, h));
         }
     }
     fn draw_way(&self, p: &mut Painter, r: Rect, way: &[IShellItem], spots: &mut Vec<(Rect, Hit)>, l: &Look) {
-        let hot = self.hot.get();
         let names: Vec<String> = way.iter().map(|i| name(i, SIGDN_NORMALDISPLAY)).collect();
         let wide: Vec<f32> = names.iter().map(|n| p.measure(n, 14.0, 400).ceil() + 16.0 + 26.0).collect();
         // The end of the way counts the most; what has no room waits behind the dots.
@@ -505,17 +539,13 @@ impl Frame {
         p.icon(way.first().map_or('\u{e8b7}', |f| glyph(if from > 0 { &way[from] } else { f })), first, 15.0, l.text);
         let chevron = |p: &Painter, q: &mut Rect, h: Hit, spots: &mut Vec<(Rect, Hit)>| {
             let c = q.cut_left(26.0);
-            if hot == Some(h) {
-                p.fill(c, 5.2, l.hover);
-            }
+            self.light(p, c, 5.2, h, l.hover);
             p.icon(if self.down.get() == Some(h) { '\u{e70d}' } else { '\u{e76c}' }, c, 9.0, l.text);
             spots.push((c, h));
         };
         if from > 0 {
             let d = q.cut_left(28.0);
-            if hot == Some(Hit::Hidden) {
-                p.fill(d, 5.2, l.hover);
-            }
+            self.light(p, d, 5.2, Hit::Hidden, l.hover);
             p.icon('\u{e712}', d, 14.0, l.text);
             spots.push((d, Hit::Hidden));
         } else {
@@ -524,25 +554,20 @@ impl Frame {
         }
         for i in from..way.len() {
             let c = q.cut_left((wide[i] - 26.0).min(q.w - 26.0).max(0.0));
-            if hot == Some(Hit::Crumb(i)) {
-                p.fill(c, 5.2, l.hover);
-            }
+            self.light(p, c, 5.2, Hit::Crumb(i), l.hover);
             p.text(&names[i], c.inset(8.0, 0.0), style(14.0, l.text, Align::Left));
             spots.push((c, Hit::Crumb(i)));
             chevron(p, &mut q, Hit::Inside(i), spots);
         }
     }
     fn draw_commands(&self, p: &mut Painter, r: Rect, t: Option<&Tab>, spots: &mut Vec<(Rect, Hit)>, l: &Look) {
-        let hot = self.hot.get();
         let can = self.can(t);
         let mut x = 7.0;
         let button = |p: &mut Painter, x: &mut f32, s: Sign, text: &str, more: bool, on: bool, h: Hit, spots: &mut Vec<(Rect, Hit)>| {
             let tw = if text.is_empty() { 0.0 } else { p.measure(text, 12.0, 400).ceil() + 9.0 };
             let b = rect(*x, r.cy() - 18.0, if text.is_empty() { 40.0 } else { 26.0 + tw + if more { 24.0 } else { 10.0 } }, 36.0);
             if on {
-                if hot == Some(h) {
-                    p.fill(b, 5.2, if self.down.get() == Some(h) { l.press } else { l.hover });
-                }
+                self.light(p, b, 5.2, h, if self.down.get() == Some(h) { l.press } else { l.hover });
                 spots.push((b, h));
             }
             let (c, a) = if on { (l.text, l.accent) } else { (l.faint, l.accent.alpha(0.4)) };
@@ -586,9 +611,7 @@ impl Frame {
         }
         bar(p, &mut x);
         let m = rect(x - 3.0, r.cy() - 18.0, 40.0, 36.0);
-        if hot == Some(Hit::More) {
-            p.fill(m, 5.2, l.hover);
-        }
+        self.light(p, m, 5.2, Hit::More, l.hover);
         p.icon('\u{e712}', m, 19.0, l.text);
         spots.push((m, Hit::More));
         let text = self.words.frame(41733, "Details");
@@ -626,11 +649,65 @@ impl Frame {
     fn hover(&self, h: Option<Hit>) {
         if self.hot.replace(h) != h {
             self.hush();
-            self.paint();
+            if let Some(h) = h.filter(|h| !self.glow.borrow().iter().any(|g| g.0 == *h)) {
+                self.glow.borrow_mut().push((h, 0.0));
+            }
+            self.beat.keep(self.h, MOVES, Duration::from_millis(60));
             if h.is_some() {
                 unsafe { SetTimer(Some(self.h), 1, 600, None) };
             }
         }
+    }
+    /// What lights up under the pointer does so softly, and goes out softly.
+    fn light(&self, p: &Painter, r: Rect, q: f32, h: Hit, c: Color) {
+        if let Some((_, k)) = self.glow.borrow().iter().find(|g| g.0 == h) {
+            p.fill(r, q, c.alpha(c.a * k));
+        }
+    }
+    /// One picture further for all that is not where it belongs yet.
+    fn move_on(&self) {
+        let now = Instant::now();
+        let dt = (now - self.last.replace(now)).as_secs_f32().min(0.03);
+        let m = self.motion.get();
+        let pace = match m.speed {
+            smooth_motion::Speed::Relaxed => 0.72,
+            smooth_motion::Speed::Normal => 1.0,
+            smooth_motion::Speed::Snappy => 1.4,
+        };
+        let near = |time: f32| if m.reduced { 1.0 } else { 1.0 - (-dt * pace / time).exp() };
+        let mut moving = false;
+        let mut ease = |v: &mut f32, to: f32, time: f32, eps: f32| {
+            *v += (to - *v) * near(time);
+            if (to - *v).abs() < eps {
+                *v = to;
+            } else {
+                moving = true;
+            }
+        };
+        let hot = self.hot.get();
+        for (h, k) in self.glow.borrow_mut().iter_mut() {
+            // It comes at once and stays for a moment, as in Windows.
+            let on = hot == Some(*h);
+            ease(k, on as u8 as f32, if on { 0.022 } else { 0.055 }, 0.02);
+        }
+        self.glow.borrow_mut().retain(|g| g.1 > 0.0 || hot == Some(g.0));
+        let (each, tabs) = (self.each(), self.tabs.borrow());
+        for (id, x, w) in self.lanes.borrow_mut().iter_mut() {
+            if let Some(i) = tabs.iter().position(|t| t.id == *id) {
+                ease(x, 8.0 + each * i as f32, 0.055, 0.4);
+                ease(w, each, 0.055, 0.4);
+            }
+        }
+        drop(tabs);
+        if moving {
+            self.beat.keep(self.h, MOVES, Duration::from_millis(60));
+        }
+        self.paint();
+    }
+    /// How wide a tab is.
+    fn each(&self) -> f32 {
+        let room = (self.size().0 - 8.0 - CAPTION * 3.0 - 40.0 - 24.0).max(60.0);
+        (room / self.tabs.borrow().len().max(1) as f32).min(TAB)
     }
     fn hush(&self) {
         let _ = unsafe { KillTimer(Some(self.h), 1) };
@@ -1020,7 +1097,7 @@ impl Frame {
                     self.peek();
                 }
             }
-            (false, false, false, VK_ESCAPE) if !naming && self.peek.borrow().is_some() => self.put_away(),
+            (false, false, false, VK_ESCAPE) if !naming && self.peek.borrow().is_some() => self.put_back(),
             (false, false, false, VK_SPACE) if !naming && self.peek.borrow().as_ref().is_some_and(|p| p.play()) => {}
             // A file that is being looked at could not be changed.
             (_, _, false, VK_DELETE) | (false, false, false, VK_F2) => {
@@ -1048,6 +1125,14 @@ impl Frame {
         unsafe {
             match m {
                 TOLD => self.told(w.0, l.0),
+                ASKS if w.0 == 2 => {
+                    let p = self.gone.take();
+                    drop(p);
+                }
+                MOVES => {
+                    self.beat.heard();
+                    self.move_on();
+                }
                 ASKS => {
                     if w.0 == 1 {
                         if let Some(t) = self.tab() {
@@ -1058,7 +1143,7 @@ impl Frame {
                             }
                         }
                     }
-                    self.put_away();
+                    self.put_back();
                 }
                 // Not right away: more may follow, and a view that is still filling takes it amiss.
                 SIZED => {
@@ -1219,6 +1304,7 @@ impl Frame {
                     if let Some(t) = self.tab() {
                         t.b.resize(self.body());
                     }
+                    self.lanes.borrow_mut().clear();
                     self.paint();
                 }
                 WM_DPICHANGED => {

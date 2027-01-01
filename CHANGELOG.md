@@ -11,12 +11,13 @@ those who use Edgewise: what they will notice, in plain words.
   in that of Smooth.
 - There is a setup, `edgewise-setup.exe`. It asks what Edgewise should do, and can remove an earlier Smooth and keep its settings.
 - Files: a window like that of the File Explorer, with tabs, that also shows the sizes of folders. *Settings → General → Replace File Explorer* opens
-  folders and Win+E there, and can be switched off again at any time.
+  folders and Win+E there, and can be switched off again at any time. It has the icon of the File Explorer, and its place on the bar. Tabs and
+  buttons move softly. The list on the left stays where you click, unless Windows is set to open it at the current folder.
 - An index of file names on this PC, made once a day in the background, answers searches within milliseconds, in the window with files and in Start.
   The one of the day before is deleted.
 - *Quick preview* in the window with files: select a file and press Alt+Space to see it at once, large and without opening a program. Pictures, moving
   GIFs, films, music, PDF, PowerPoint, Word, Excel, text, code and archives; for the rest what it is and how large. The arrow keys go on to the next one, the
-  space bar stops a film, and Alt+Space or Esc closes it. It can be switched off under *Settings → General* or *View → Show*.
+  space bar stops a film, and Alt+Space or Esc closes it. It grows out of the file and goes back into it. It can be switched off under *Settings → General* or *View → Show*.
 - The column with sizes says `4.3 MB` and `4.2 KB` instead of a long number of KB.
 - *Stream mode*: what you copied, login codes and screenshots that wait in the pill do not appear in streams, recordings and screenshots of the screen, in Discord
   and OBS as well. Only you see them. It is on, and can be switched off under *Settings → Privacy*.
@@ -26,8 +27,12 @@ those who use Edgewise: what they will notice, in plain words.
 - It looks more like a part of Windows 11. Islands, panels, tiles and buttons have the corners of a squircle instead of being capsules.
 - The glass has the neutral greys of Windows, a thin even border and a softer shadow, and lets less of the colours behind it through.
 - Sliders are a thin line with a round thumb, as in Windows.
-- Quieter from the start: the accent colour is that of Windows, movements do not bounce, icons do not grow under the pointer, and the player
-  does not take its colour from the album cover. All of this can be switched back on in the settings. What you have set yourself stays.
+- Quieter colours from the start: the accent colour is that of Windows, and the player does not take its colour from the album cover. Both can be
+  switched back on in the settings. What you have set yourself stays.
+- When the bar is one strip, it leaves and comes back in one piece with everything on it.
+- The logo on the Start button is as large as the icons beside it.
+- The settings keep their size when you change that of the interface.
+- The springy movements stay while energy is saved: they do not take more than calm ones.
 - Every screen can have its bar at another edge: *Settings → Bar → Settings for*.
 - With two screens side by side the bars can be on the *outer sides*, the left one on the left and the right one on the right, away from where
   the screens meet.

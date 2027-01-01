@@ -229,7 +229,7 @@ pub struct Overlay {
     /// A point of glass above the bar, see `feel`.
     feeler: SpriteVisual,
     /// One piece of glass from side to side, under the islands.
-    band: Option<Glass>,
+    band: Option<(Glass, Carrier)>,
     /// A window fills this screen, up to the bar.
     pub filled: bool,
     /// The thin line where a hidden bar is, and its colour.
@@ -454,7 +454,7 @@ impl Overlay {
             // As in `refresh`, one that fails does not keep the others from it.
             done = done.and(s.redo(&cx, &self.style));
         }
-        if let Some(b) = &self.band {
+        if let Some((b, _)) = &self.band {
             b.style(&self.style, &st.pal)?;
         }
         self.target = None;
@@ -533,31 +533,75 @@ impl Overlay {
     /// One strip of glass with everything on it, or a piece for each island.
     fn unite(&mut self, st: &State, motion: Motion, held: Option<Island>) -> Result<()> {
         let (whole, time) = (self.whole(st), motion.popover());
-        if whole && self.band.is_none() {
-            let b = Glass::new(&self.gfx, (self.m.w as f32, self.m.h as f32))?;
-            b.style(&self.style, &st.pal)?;
-            b.flat()?;
-            self.bars.Children()?.InsertAtBottom(&b.root)?;
-            self.band = Some(b);
+        if whole {
+            self.lay_band(st)?;
         }
-        if let Some(b) = &self.band {
+        if let Some((b, c)) = &self.band {
             // Past the edges of the screen, so that its rim only shows towards the windows.
             b.move_to(Shape { rect: self.band_place(st, 4.0), radius: 0.0 }, None)?;
             match (whole, b.visible()) {
-                (true, false) => b.fade_in(time)?,
-                (false, true) => b.fade_out(time)?,
+                (true, false) => {
+                    c.enter(Away { x: 0.0, y: 0.0, scale: 1.0 }, None, Duration::ZERO, Duration::ZERO)?;
+                    b.fade_in(time)?
+                }
+                // Otherwise it has been carried off, see `step_aside`.
+                (false, true) if self.side == Side::Here => b.fade_out(time)?,
                 _ => {}
             }
         }
         // Islands that are leaving stay as they are.
-        if self.side != Side::Gone {
-            for (i, s) in &self.bar {
-                // A panel, a message that reaches out of the strip and what hangs on the pointer have glass of their own.
-                let flat = matches!(s.what, What::Island(_)) && self.edge.turn((s.rect.w, s.rect.h)).1 <= views::bar::PILL_H && held != Some(*i);
-                s.glass.bare(whole && flat, time)?;
-            }
+        for (i, s) in self.bar.iter().filter(|b| self.side.shows(b.0)) {
+            // A panel, a message that reaches out of the strip and what hangs on the pointer have glass of their own.
+            let flat = matches!(s.what, What::Island(_)) && self.edge.turn((s.rect.w, s.rect.h)).1 <= views::bar::PILL_H && held != Some(*i);
+            s.glass.bare(whole && flat, time)?;
         }
         Ok(())
+    }
+    /// Make the strip, if there has been none yet.
+    fn lay_band(&mut self, st: &State) -> Result<()> {
+        if self.band.is_some() {
+            return Ok(());
+        }
+        let b = Glass::new(&self.gfx, (self.m.w as f32, self.m.h as f32))?;
+        b.style(&self.style, &st.pal)?;
+        b.flat()?;
+        b.move_to(Shape { rect: self.band_place(st, 4.0), radius: 0.0 }, None)?;
+        let c = Carrier::new(&self.gfx, &b)?;
+        self.bars.Children()?.InsertAtBottom(&c.visual)?;
+        self.band = Some((b, c));
+        Ok(())
+    }
+    /// The strip goes over the edge and comes back with all that lies on it, in one piece. Returns whether it does: if not,
+    /// each island goes its own way.
+    fn carry_band(&mut self, st: &State, motion: Motion, was: Side) -> Result<bool> {
+        let whole = self.whole(st);
+        if whole {
+            self.lay_band(st)?;
+        }
+        let Some((b, c)) = &self.band else { return Ok(false) };
+        let away = self.beyond(st);
+        if whole {
+            if !b.visible() {
+                c.stow()?;
+                b.show()?;
+            }
+            // Out of sight they can take off their own glass at once.
+            for (_, s) in self.bar.iter().filter(|b| !was.shows(b.0) && matches!(b.1.what, What::Island(_))) {
+                s.glass.bare(true, Duration::ZERO)?;
+            }
+            c.enter(away, motion.emerge(0.0), Duration::ZERO, motion.content_out())?;
+        } else if was == Side::Here && b.visible() {
+            c.leave(away, motion.sink(), Duration::ZERO, motion.sinking(), None)?;
+            return Ok(true);
+        } else if self.side == Side::Here {
+            b.hide()?;
+        }
+        Ok(whole)
+    }
+    /// Over the edge, for the strip and everything on it: so far that nothing of it is left to see.
+    fn beyond(&self, st: &State) -> Away {
+        let (x, y) = self.edge.inward(-(layout::strip(st) * self.scale + 6.0).round());
+        Away { x, y, scale: 1.0 }
     }
 
     /// Leave a thin line where the bar went, or take it away. The window stays with it.
@@ -736,11 +780,12 @@ impl Overlay {
             self.leaving.push((s, c));
         }
 
+        let one = first && self.carry_band(st, motion, Side::Gone)?;
         self.unite(st, motion, held.map(|h| h.0))?;
         self.trace(st, motion)?;
         self.feel(st)?;
         if first {
-            self.carry(st, motion, None, |i| self.side.shows(i).then_some(true));
+            self.carry(st, motion, None, one, |i| self.side.shows(i).then_some(true));
         }
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
@@ -1226,8 +1271,8 @@ impl Overlay {
         Away { x: x + dx, y: y + dy, scale }
     }
     /// Send islands over the edge (`false`) or bring them back (`true`), in a wave that starts at
-    /// `from`, a place along the bar, or ends there. Returns how long the last one is on its way.
-    fn carry(&self, st: &State, motion: Motion, from: Option<f32>, which: impl Fn(Island) -> Option<bool>) -> Duration {
+    /// `from`, a place along the bar, or ends there. `one`: they lie on the strip and go with it. Returns how long the last one is on its way.
+    fn carry(&self, st: &State, motion: Motion, from: Option<f32>, one: bool, which: impl Fn(Island) -> Option<bool>) -> Duration {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let x = from.unwrap_or(self.edge.turn((self.ctx.w, self.ctx.h)).0 / 2.0);
         // The pill alone comes out from below itself.
@@ -1241,7 +1286,14 @@ impl Overlay {
             // Gathered under the pointer, from where they spread out.
             let pull = if self.alone { 0.0 } else { ((x - place.middle()) * 0.24).clamp(-150.0, 150.0) * self.scale };
             let near = (1.0 - f / 600.0).max(0.0);
-            let _ = if on {
+            let _ = if one && on {
+                if i == Island::Apps {
+                    let _ = s.page.emerge(&cx, x - place.at, Duration::ZERO);
+                }
+                c.enter(self.beyond(st), motion.emerge(0.0), Duration::ZERO, motion.content_out())
+            } else if one {
+                c.leave(self.beyond(st), motion.sink(), Duration::ZERO, motion.sinking(), None)
+            } else if on {
                 let after = motion.wave(f - first);
                 if i == Island::Apps {
                     let _ = s.page.emerge(&cx, x - place.at, after);
@@ -1271,7 +1323,8 @@ impl Overlay {
             self.unseen |= !was.shows(Island::Pill) && self.alone != alone;
             self.alone = alone;
         }
-        let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
+        let one = self.carry_band(st, motion, was).unwrap_or(false);
+        let time = self.carry(st, motion, from, one, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
         if side == Side::Gone {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
             self.hide_at = Some(Instant::now() + time + Duration::from_millis(60));
@@ -1495,7 +1548,7 @@ impl Overlay {
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.note, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             soon(s.tick(now));
         }
-        soon(self.band.as_ref().and_then(|b| b.tick(now).ok().flatten()));
+        soon(self.band.as_ref().and_then(|(b, _)| b.tick(now).ok().flatten()));
         let mut gone = false;
         self.leaving.retain_mut(|(s, c)| {
             let t = s.tick(now);

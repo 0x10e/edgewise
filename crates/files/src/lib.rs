@@ -1,5 +1,6 @@
 //! A file window like that of Windows, around the folder view of Windows.
 pub mod browser;
+mod flow;
 mod flyout;
 mod frame;
 mod inside;

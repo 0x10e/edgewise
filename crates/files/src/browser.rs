@@ -8,12 +8,14 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use windows::core::*;
 use windows::Win32::Foundation::*;
+use windows::Win32::System::Com::IDispatch;
 use windows::Win32::System::Com::StructuredStorage::IPropertyBag;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Ole::IObjectWithSite;
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::SystemServices::*;
 use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Accessibility::{AccessibleObjectFromWindow, IAccessible};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -476,9 +478,9 @@ impl Browser {
             }
         }
     }
-    /// Open the tree down to where it is.
+    /// Open the tree down to where it is, for those who have that switched on in Windows. What is clicked there stays where it is.
     fn unfold(&self, way: &[IShellItem]) {
-        let on = util::reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "NavPaneExpandToCurrentFolder") != Some(0);
+        let on = util::reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "NavPaneExpandToCurrentFolder") == Some(1);
         let (true, Some(last)) = (on, way.last()) else { return };
         unsafe {
             let Ok(t) = self.pane.it.cast::<IServiceProvider>().and_then(|s| s.QueryService::<INameSpaceTreeControl>(&INameSpaceTreeControl::IID)) else { return };
@@ -533,6 +535,21 @@ impl Browser {
             }
         };
         all().unwrap_or_default()
+    }
+    /// Where on the screen the selected file is. The view itself does not say, only what it tells those who cannot see it.
+    pub fn selected_at(&self) -> Option<POINT> {
+        unsafe {
+            let v = self.view().ok()?.cast::<IShellView>().ok()?.GetWindow().ok()?;
+            let list = FindWindowExW(Some(v), None, w!("DirectUIHWND"), None).ok()?;
+            let mut a = None::<IAccessible>;
+            AccessibleObjectFromWindow(list, OBJID_CLIENT.0 as u32, &IAccessible::IID, &mut a as *mut _ as _).ok()?;
+            let a = a?;
+            let f = IDispatch::try_from(&a.accFocus().ok()?).ok()?.cast::<IAccessible>().ok()?;
+            let (mut x, mut y, mut w, mut h) = (0, 0, 0, 0);
+            f.accLocation(&mut x, &mut y, &mut w, &mut h, &VARIANT::from(0)).ok()?;
+            // A line begins with its icon, and a tile has it in the middle.
+            Some(POINT { x: if w > h * 3 { x } else { x + w / 4 }, y: y + h / 2 })
+        }
     }
     pub fn count(&self, selected: bool) -> i32 {
         let what = if selected { SVGIO_SELECTION } else { SVGIO_ALLVIEW };

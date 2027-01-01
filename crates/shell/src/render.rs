@@ -718,13 +718,11 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 let (w, h) = ((r.w * scale).ceil() as u32, (r.h * scale).ceil() as u32);
                 let bgra = gfx.offscreen(w, h, scale, |p| {
                     p.inner(rect(0.0, 0.0, r.w, r.h), |p| {
-                        let mut ui = Ui::new(p, &st, ctx);
-                        views::draw(&mut ui, &what);
-                        out = ui.done();
+                        out = Ui::zoomed(p, &st, ctx, views::zoom(&st, &what), |ui| views::draw(ui, &what));
                     });
                     if let Some((a, h)) = out.body {
                         p.clip(a);
-                        p.inner(rect(a.x, a.y, a.w, h), |p| views::body(&mut Ui::new(p, &st, ctx), &what));
+                        p.inner(rect(a.x, a.y, a.w, h), |p| _ = Ui::zoomed(p, &st, ctx, views::zoom(&st, &what), |ui| views::body(ui, &what)));
                         p.unclip();
                     }
                     if let Some((a, h)) = out.day {
@@ -797,9 +795,7 @@ fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
 pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f32) -> Out {
     let mut out = Out::default();
     p.inner(r, |p| {
-        let mut ui = Ui::new(p, st, ctx);
-        views::draw(&mut ui, w);
-        out = ui.done();
+        out = Ui::zoomed(p, st, ctx, views::zoom(st, w), |ui| views::draw(ui, w));
         if let Some((r, q)) = out.ring {
             p.stroke(r, q, 2.0, st.pal.accent);
         }
@@ -830,18 +826,15 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
         if let Some((r, h)) = out.body {
             p.clip(r);
             p.inner(rect(r.x, r.y - scroll.min(h - r.h).max(0.0), r.w, h), |p| {
-                let mut ui = Ui::new(p, st, ctx);
-                views::body(&mut ui, w);
-                if let Some(d) = st.pin_drag.as_ref().filter(|d| d.folder.is_some() == matches!(w, What::StartFolder(_))) {
-                    for (i, tile) in d.tiles.iter().enumerate() {
-                        if i != d.from {
-                            if let Some(&r) = ui.out.pin_cells.get(d.position(i)) {
-                                views::start::paint_tile(&ui, r, tile, d.preview(i));
-                            }
+                let o = Ui::zoomed(p, st, ctx, views::zoom(st, w), |ui| {
+                    views::body(ui, w);
+                    let Some(d) = st.pin_drag.as_ref().filter(|d| d.folder.is_some() == matches!(w, What::StartFolder(_))) else { return };
+                    for (i, tile) in d.tiles.iter().enumerate().filter(|t| t.0 != d.from) {
+                        if let Some(&r) = ui.out.pin_cells.get(d.position(i)) {
+                            views::start::paint_tile(ui, r, tile, d.preview(i));
                         }
                     }
-                }
-                let o = ui.done();
+                });
                 if let Some((r, q)) = o.ring {
                     p.stroke(r, q, 2.0, st.pal.accent);
                 }

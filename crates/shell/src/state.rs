@@ -1022,7 +1022,8 @@ impl State {
             Animations::Off => false,
         }
     }
-    /// Whether to go easy on the battery: calm, with the wallpaper as glass, and nothing that keeps moving.
+    /// Whether to go easy on the battery: with the wallpaper as glass, and nothing that keeps moving. What moves once does not
+    /// take more with a spring than without.
     pub fn saving(&self) -> bool {
         match self.cfg.look.saving {
             Saving::Windows => self.saver != 0,

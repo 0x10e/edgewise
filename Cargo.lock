@@ -157,6 +157,7 @@ version = "0.8.0"
 dependencies = [
  "smooth-compose",
  "smooth-core",
+ "smooth-motion",
  "smooth-platform",
  "smooth-shapes",
  "windows",

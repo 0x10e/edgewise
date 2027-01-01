@@ -2017,7 +2017,7 @@ impl App {
         };
         let accent = accent.unwrap_or(self.st.accent);
         self.motion = Motion {
-            style: if cfg.look.style == MotionStyle::Calm || self.st.saving() { Style::Calm } else { Style::Springy },
+            style: if cfg.look.style == MotionStyle::Calm { Style::Calm } else { Style::Springy },
             speed: match cfg.look.speed {
                 MotionSpeed::Relaxed => Speed::Relaxed,
                 MotionSpeed::Normal => Speed::Normal,
@@ -3536,6 +3536,9 @@ impl App {
         }
         if was.general.size != now.general.size || self.misplaced() || self.with_bar(&was) != self.with_bar(&now) {
             let open = self.shown.panel.clone();
+            // The settings stay where they are, also in the new units.
+            let k = was.general.size / now.general.size;
+            self.st.settings_at = (self.st.settings_at.0 * k, self.st.settings_at.1 * k);
             self.start_over();
             // Stay in the settings while trying things out.
             if let Some(p) = open {

@@ -266,6 +266,21 @@ impl Out {
         self.wave.iter_mut().for_each(|w| flip(&mut w.0));
         self.marquee.iter_mut().chain(&mut self.verse).for_each(|t| flip(&mut t.0));
     }
+    /// The same after all of it was drawn `z` times as large.
+    fn zoom(&mut self, z: f32) {
+        let grow = |r: &mut Rect| *r = r.scale(z);
+        for s in &mut self.spots {
+            grow(&mut s.r);
+            s.glow = s.glow.map(|q| q * z);
+        }
+        self.sprites.iter_mut().for_each(|s| grow(&mut s.r));
+        self.thumbs.iter_mut().for_each(|t| grow(&mut t.1));
+        self.edits.iter_mut().for_each(|e| (grow(&mut e.1), e.2 *= z).0);
+        self.pin_cells.iter_mut().chain(&mut self.leaves).chain(&mut self.caret).chain(&mut self.centre).for_each(grow);
+        self.body.iter_mut().chain(&mut self.day).chain(&mut self.ring).for_each(|b| (grow(&mut b.0), b.1 *= z).0);
+        self.wave.iter_mut().for_each(|w| grow(&mut w.0));
+        self.marquee.iter_mut().chain(&mut self.verse).for_each(|t| (grow(&mut t.0), t.2.size *= z).0);
+    }
 }
 
 pub struct Ui<'a, 'p> {
@@ -297,6 +312,17 @@ impl<'a, 'p> Ui<'a, 'p> {
     pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx) -> Self {
         p.mirror(st.rtl);
         Ui { p, st, c: st.pal, out: Out::default(), ctx }
+    }
+    /// Have a view drawn `z` times as large as everything else. Returns what it declared, in the units of the page.
+    pub fn zoomed(p: &mut Painter, st: &State, ctx: Ctx, z: f32, draw: impl FnOnce(&mut Ui)) -> Out {
+        let mut out = Out::default();
+        p.zoomed(z, |p| {
+            let mut ui = Ui::new(p, st, ctx);
+            draw(&mut ui);
+            out = ui.done();
+        });
+        out.zoom(z);
+        out
     }
     /// What the view declared, where it really is on the page. Until then all places count from the side where one begins to
     /// read; whoever paints afterwards means the real ones too.
@@ -605,7 +631,8 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
-        Drawn::Mark => mark(p, c, r.center(r.h * 0.76, r.h * 0.76)),
+        // As large as the pictures of programs are, which fill nearly all of their place.
+        Drawn::Mark => mark(p, c, r.center(r.h * 0.94, r.h * 0.94)),
         Drawn::Squares => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
                 let s = r.h * 0.285;

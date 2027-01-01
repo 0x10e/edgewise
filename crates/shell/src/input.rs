@@ -738,7 +738,7 @@ impl App {
         win::capture(Some(h));
         self.grab = match (&spot.act, button) {
             (Act::Slide(s), Button::Left) => {
-                let thick = spot.r.h > 26.0;
+                let thick = spot.r.h > 26.0 * self.screens[n].surface(slot).map_or(1.0, |s| crate::views::zoom(&self.st, &s.what));
                 self.slide(s, r, thick, x);
                 Grab::Slide(s.clone(), r, thick)
             }

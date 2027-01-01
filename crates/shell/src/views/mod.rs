@@ -231,7 +231,10 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Menu(m) => menu::size(st, sh, ctx, m),
         What::Note => note::size(st, sh),
         What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(640.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
-        What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
+        What::Settings(_) => {
+            let z = zoom(st, w);
+            ((settings::W * z).min(ctx.w - 24.0), (settings::H * z).min(ctx.h - 90.0))
+        }
         What::Welcome(_) => welcome::SIZE,
     }
 }
@@ -257,7 +260,17 @@ pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
         What::Widget(_) | What::Weather | What::Calendar | What::Windows(_) | What::Note => 24.0,
         _ => 28.0,
     };
-    round * st.cfg.look.corners / 100.0
+    round * st.cfg.look.corners / 100.0 * zoom(st, what)
+}
+
+/// How much larger than the rest something is drawn. The settings keep their size whatever the size of the interface:
+/// they must not move away from under the slider that changes it.
+pub fn zoom(st: &State, what: &What) -> f32 {
+    if matches!(what, What::Settings(_)) {
+        100.0 / st.cfg.general.size
+    } else {
+        1.0
+    }
 }
 
 pub fn draw(ui: &mut Ui, w: &What) {

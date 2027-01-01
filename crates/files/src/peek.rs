@@ -1,9 +1,11 @@
 //! A look into a file without opening it: a window over the files that follows what is selected and leaves the keyboard alone.
+use crate::flow::{motion, Beat};
 use crate::inside::{self, Got, Want};
 use crate::look::Look;
 use smooth_compose::{Align, Bitmap, Gfx, Layer, Painter, TextStyle};
 use smooth_core::i18n::tr;
 use smooth_core::papers::{letters, Block, Deck, Para, Shape, Side, Table};
+use smooth_motion::{Motion, Spring};
 use smooth_platform::image::Pixels;
 use smooth_platform::util;
 use smooth_shapes::color::{rgb, Color};
@@ -12,6 +14,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::mpsc::{channel, Sender};
+use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows::Media::Core::MediaSource;
@@ -30,15 +33,17 @@ use windows::Win32::UI::Shell::PropertiesSystem::{IInitializeWithFile, IInitiali
 use windows::Win32::UI::Shell::{IPreviewHandler, SHCreateStreamOnFileEx};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
-use windows::UI::Composition::{CompositionStretch, ContainerVisual, SpriteVisual};
+use windows::UI::Composition::{CompositionStretch, ContainerVisual, SpriteVisual, Visual};
 use windows_numerics::{Vector2, Vector3};
 
-/// The window of the files hears that somebody pressed one of the buttons: 0 closes, 1 opens the file.
+/// The window of the files hears that somebody pressed one of the buttons: 0 closes, 1 opens the file. 2: it is gone.
 pub const ASKS: u32 = WM_APP + 41;
 /// The reader has something.
 const GOT: u32 = WM_APP + 42;
 /// A film is ready (0), cannot be played (1) or is over (2).
 const PLAYS: u32 = WM_APP + 43;
+/// The next picture of something that moves.
+const STEP: u32 = WM_APP + 44;
 
 const TOP: f32 = 44.0;
 const BAR: f32 = 48.0;
@@ -113,15 +118,35 @@ enum Show {
     Card(Option<Rc<Bitmap>>, Vec<String>),
 }
 
+/// On the way from one place to another.
+#[derive(Clone, Copy)]
+struct Flight {
+    from: RECT,
+    to: RECT,
+    began: Instant,
+    spring: Spring,
+    /// Out of the file or back into it, so all of it grows or shrinks.
+    whole: bool,
+    /// It is gone at the end.
+    home: bool,
+}
+
 pub struct Peek {
     h: HWND,
     owner: HWND,
     gfx: Rc<Gfx>,
     _target: DesktopWindowTarget,
     root: ContainerVisual,
+    /// Behind everything, for where nothing is yet while the size changes.
+    plate: SpriteVisual,
     layer: Layer,
     /// What plays has a layer of its own, as it changes all the time.
     bar: Layer,
+    motion: Motion,
+    beat: Beat,
+    flight: Cell<Option<Flight>>,
+    /// Where the file is on the screen.
+    nest: Cell<Option<POINT>>,
     look: Cell<Look>,
     scale: Cell<f32>,
     /// Goes up with every file, so that what comes late is known.
@@ -182,8 +207,13 @@ impl Peek {
             let h = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, class, None, WS_POPUP | WS_CLIPCHILDREN, 0, 0, 1, 1, Some(owner), None, Some(own.into()), None)?;
             let _ = DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND as *const _ as _, 4);
             let target = gfx.compositor.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(h, false)?;
-            let root = gfx.compositor.CreateContainerVisual()?;
-            target.SetRoot(&root)?;
+            let (all, root, plate) = (gfx.compositor.CreateContainerVisual()?, gfx.compositor.CreateContainerVisual()?, gfx.compositor.CreateSpriteVisual()?);
+            target.SetRoot(&all)?;
+            for v in [all.cast::<Visual>()?, plate.cast()?] {
+                v.SetRelativeSizeAdjustment(Vector2 { X: 1.0, Y: 1.0 })?;
+            }
+            all.Children()?.InsertAtTop(&plate)?;
+            all.Children()?.InsertAtTop(&root)?;
             let (layer, bar) = (gfx.layer()?, gfx.layer()?);
             root.Children()?.InsertAtTop(&layer.visual)?;
             root.Children()?.InsertAtTop(&bar.visual)?;
@@ -193,8 +223,13 @@ impl Peek {
                 gfx: gfx.clone(),
                 _target: target,
                 root,
+                plate,
                 layer,
                 bar,
+                motion: motion(),
+                beat: Beat::new(),
+                flight: Default::default(),
+                nest: Default::default(),
                 look: Cell::new(Look::now()),
                 scale: Cell::new(GetDpiForWindow(owner) as f32 / 96.0),
                 turn: Cell::new(0),
@@ -220,8 +255,15 @@ impl Peek {
             Ok(p)
         }
     }
+    /// Where the file is that is looked at next, so that it comes from there and goes back.
+    pub fn comes_from(&self, at: Option<POINT>) {
+        self.nest.set(at);
+    }
     pub fn dress(&self, l: Look) {
         self.look.set(l);
+        if let Ok(b) = self.gfx.compositor.CreateColorBrushWithColor(smooth_compose::ui_color(desk(&l))) {
+            let _ = self.plate.SetBrush(&b);
+        }
         let dark = BOOL(l.dark as i32);
         let _ = unsafe { DwmSetWindowAttribute(self.h, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4) };
         self.paint();
@@ -427,6 +469,10 @@ impl Peek {
     fn size(&self) -> (f32, f32) {
         let mut r = RECT::default();
         let _ = unsafe { GetClientRect(self.h, &mut r) };
+        // Painted once, as it will be in the end.
+        if let Some(f) = self.flight.get() {
+            r = RECT { right: f.to.right - f.to.left, bottom: f.to.bottom - f.to.top, ..r };
+        }
         (r.right as f32 / self.scale.get(), r.bottom as f32 / self.scale.get())
     }
     /// How large the window should be for what it shows.
@@ -484,18 +530,86 @@ impl Peek {
                 let (w, h) = ((w * k).round() as i32, (h * k).round() as i32);
                 let mut r = self.work();
                 let s = r;
+                let mut now = RECT::default();
+                let _ = GetWindowRect(self.h, &mut now);
                 if seen {
-                    let _ = GetWindowRect(self.h, &mut r);
+                    r = self.flight.get().map_or(now, |f| f.to);
                 }
                 let x = ((r.left + r.right - w) / 2).clamp(s.left, (s.right - w).max(s.left));
                 let y = ((r.top + r.bottom - h) / 2).clamp(s.top, (s.bottom - h).max(s.top));
-                let _ = SetWindowPos(self.h, None, x, y, w, h, SWP_NOACTIVATE | SWP_NOZORDER);
+                let to = RECT { left: x, top: y, right: x + w, bottom: y + h };
+                let from = if seen { now } else { self.small(to) };
+                match self.motion.panel().filter(|_| from != to) {
+                    // On its way there already.
+                    Some(_) if self.flight.get().is_some_and(|f| f.to == to) => {}
+                    Some(spring) => self.fly(Flight { from, to, began: Instant::now(), spring, whole: !seen, home: false }),
+                    None => {
+                        let _ = SetWindowPos(self.h, None, x, y, w, h, SWP_NOACTIVATE | SWP_NOZORDER);
+                    }
+                }
             }
             self.arrange();
             if !seen {
                 let _ = ShowWindow(self.h, SW_SHOWNOACTIVATE);
             }
         }
+    }
+    /// As small as a file in the list, where that is. The same shape, so that nothing is squeezed.
+    fn small(&self, of: RECT) -> RECT {
+        let (w, h) = (of.right - of.left, of.bottom - of.top);
+        let at = self.nest.get().unwrap_or(POINT { x: of.left + w / 2, y: of.top + h / 2 });
+        let n = (40.0 * self.scale.get()) as i32;
+        let m = n * h / w.max(1);
+        RECT { left: at.x, top: at.y - m / 4, right: at.x + n, bottom: at.y - m / 4 + m }
+    }
+    fn fly(&self, f: Flight) {
+        self.flight.set(Some(f));
+        self.step();
+        self.beat.keep(self.h, STEP, Duration::from_secs_f32(f.spring.settle(0.002) + 0.1));
+    }
+    fn step(&self) {
+        let Some(f) = self.flight.get() else { return };
+        let t = f.began.elapsed().as_secs_f32();
+        let done = t >= f.spring.settle(0.002);
+        let e = if done { 1.0 } else { f.spring.sample(0.0, 0.0, 1.0, t).0 };
+        let mix = |a: i32, b: i32| (a as f32 + (b - a) as f32 * e).round() as i32;
+        let r = RECT { left: mix(f.from.left, f.to.left), top: mix(f.from.top, f.to.top), right: mix(f.from.right, f.to.right), bottom: mix(f.from.bottom, f.to.bottom) };
+        let (w, full) = ((r.right - r.left).max(1), if f.home { f.from.right - f.from.left } else { f.to.right - f.to.left } as f32);
+        let (k, x, seen) = match (f.whole, f.home) {
+            (true, false) => (w as f32 / full, 0.0, (e * 2.5).min(1.0)),
+            (true, true) => (w as f32 / full, 0.0, ((1.0 - e) * 4.0).clamp(0.0, 1.0)),
+            _ => (1.0, (w as f32 - full) / 2.0, (0.3 + e).min(1.0)),
+        };
+        unsafe {
+            let _ = self.root.SetScale(Vector3 { X: k, Y: k, Z: 1.0 });
+            let _ = self.root.SetOffset(Vector3 { X: x, Y: 0.0, Z: 0.0 });
+            let _ = self.root.SetOpacity(seen);
+            let _ = SetWindowPos(self.h, None, r.left, r.top, w, (r.bottom - r.top).max(1), SWP_NOACTIVATE | SWP_NOZORDER);
+            if done {
+                self.flight.set(None);
+                self.beat.stop();
+                if f.home {
+                    let _ = ShowWindow(self.h, SW_HIDE);
+                    let _ = PostMessageW(Some(self.owner), ASKS, WPARAM(2), LPARAM(0));
+                }
+            }
+        }
+    }
+    /// Back into the file. False when it can only be gone at once.
+    pub fn go_home(&self) -> bool {
+        let Some(spring) = self.motion.retreat().filter(|_| unsafe { IsWindowVisible(self.h).as_bool() }) else { return false };
+        if let Show::Film(f) = &*self.show.borrow() {
+            let _ = f.player.Pause();
+        }
+        unsafe {
+            for t in [1, 2, 3] {
+                let _ = KillTimer(Some(self.h), t);
+            }
+        }
+        let mut from = RECT::default();
+        let _ = unsafe { GetWindowRect(self.h, &mut from) };
+        self.fly(Flight { from, to: self.small(from), began: Instant::now(), spring, whole: true, home: true });
+        true
     }
     /// Put the film and the other program where they belong, and paint the rest.
     fn arrange(&self) {
@@ -515,6 +629,9 @@ impl Peek {
         self.paint();
     }
     fn fill_screen(&self) {
+        if self.flight.get().is_some() {
+            return;
+        }
         let r = match self.full.take() {
             Some(r) => r,
             None => {
@@ -1120,6 +1237,10 @@ impl Peek {
                     let side = m == WM_MOUSEHWHEEL;
                     let shift = GetKeyState(VK_SHIFT.0 as i32) < 0;
                     self.wheel(if shift && !side { -turns } else { turns }, side || shift, x, y);
+                }
+                STEP => {
+                    self.beat.heard();
+                    self.step();
                 }
                 GOT => {
                     let g = Box::from_raw(l.0 as *mut Got);

@@ -194,13 +194,7 @@ impl Body {
             let out = &mut self.out;
             l.paint(self.area.w, h, k, |p| {
                 p.inner(rect(0.0, -y, self.area.w, self.total), |p| {
-                    let mut ui = Ui::new(p, cx.st, cx.ctx);
-                    if self.day.is_some() {
-                        views::day(&mut ui);
-                    } else {
-                        views::body(&mut ui, w);
-                    }
-                    *out = ui.done();
+                    *out = Ui::zoomed(p, cx.st, cx.ctx, views::zoom(cx.st, w), |ui| if self.day.is_some() { views::day(ui) } else { views::body(ui, w) });
                 })
             })?;
             if fresh {
@@ -597,9 +591,7 @@ impl Page {
         }
         let mut out = Out::default();
         self.chrome.paint(at.w, at.h, k, |p| {
-            let mut ui = Ui::new(p, cx.st, cx.ctx);
-            views::draw(&mut ui, w);
-            out = ui.done();
+            out = Ui::zoomed(p, cx.st, cx.ctx, views::zoom(cx.st, w), |ui| views::draw(ui, w));
         })?;
         self.out = out;
         self.parts(cx, soft)?;

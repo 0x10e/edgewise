@@ -146,6 +146,10 @@ fn window_aumid(h: HWND) -> Option<String> {
         (!t.is_empty()).then_some(t)
     }
 }
+/// Under which button of a taskbar a window belongs, and so which icon it has there. Before it is shown.
+pub fn belongs_to(h: isize, aumid: &str) -> Result<()> {
+    unsafe { SHGetPropertyStoreForWindow::<IPropertyStore>(hwnd(h))?.SetValue(&PKEY_AppUserModel_ID, &aumid.into()) }
+}
 /// What a window of the browser `app` says about its profile: it tells the taskbar how to start its like again.
 pub fn profile(h: isize, app: &str) -> Option<Profile> {
     unsafe {
@@ -1059,6 +1063,16 @@ mod tests {
             assert!(icon(id(w)).is_some_and(|p| p.w > 0 && p.bgra.iter().any(|b| *b != 0)));
             DestroyWindow(w).unwrap();
             assert!(icon(id(w)).is_none(), "gone");
+        }
+    }
+    #[test]
+    fn a_window_says_which_button_it_belongs_to() {
+        unsafe {
+            let w = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("button"), WS_POPUP, 0, 0, 10, 10, None, None, None, None).unwrap();
+            assert_eq!(owner_of(w).aumid, "");
+            belongs_to(id(w), "Edgewise.Test").unwrap();
+            assert_eq!(owner_of(w).aumid, "Edgewise.Test");
+            DestroyWindow(w).unwrap();
         }
     }
     #[test]
